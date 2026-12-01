@@ -33,7 +33,7 @@
     "@preact/preset-vite": "^2.10.6",
     "@tauri-apps/cli": "^2.11.4",
     "@testing-library/dom": "^10.4.2",
-    "@testing-library/preact": "^3.2.4",
+    "@testing-library/preact": "^3.2.6",
     "@types/node": "^26.5.0",
     "eslint": "^10.11.0",
     "eslint-config-prettier": "^10.1.8",
