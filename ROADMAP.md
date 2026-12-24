@@ -70,16 +70,26 @@ introduced. E2E coverage grows with the app; it is never a phase at the end.
 | S16 | ✅ Dual cost display + transparency | US-4.1, US-4.3 | S15, S11 |
 | S16a | ✅ UI/UX: navigation shell and scope | US-2.2 (amended), US-2.3, US-2.4, US-5.1, US-5.2, NFR-11 | S16 |
 | S16b | ✅ UI/UX: visual system | NFR-11, NFR-7 | S16a |
-| S17 | Budgets | US-6.1, US-6.2 | S13, S15 |
+| **Phase 6b — Simplified UI** ||||
+| S16c | Pages instead of scope | US-2.1, US-2.2, US-2.3, US-2.4 | S16b |
+| S16d | Settings page | US-1.1, US-4.1, US-4.2, NFR-3 (display), NFR-7 | S16c |
+| S16e | Start and project pages: period menu, chart, lists | US-1.5, US-2.1, US-2.2, US-3.3, US-5.1, US-5.2 | S16d |
+| S16f | Session page and removal of cut features | US-3.1, US-3.2 (withdrawn), US-4.3 (withdrawn) | S16e |
+| S17 | Monthly budget | US-6.1 | S16e |
 | **Phase 7 — Output and liveness** ||||
-| S18 | Charts | US-3.3 | S14, S11 |
-| S19 | Export | US-7.1, US-7.2, NFR-6 | S13, S16 |
-| S20 | Live update + manual refresh | US-8.1, US-8.2 | S7, S10 |
+| S18 | ~~Charts~~ — absorbed by S16e | — | — |
+| S19 | CSV export | US-7.1, NFR-6 | S16f |
+| S20 | Live update + manual refresh | US-8.1, US-8.2 | S7, S16f |
 | **Phase 8 — Ship** ||||
 | S21 | Accessibility and robustness pass | NFR-11, NFR-3, NFR-2, NFR-5 | S20 |
 | S22 | Release verification on Windows | NFR-1, NFR-10, NFR-12 | S21 |
 
-Twenty-two sessions. S3–S5 are pure logic and could run in parallel with S6–S7
+Phase 6b was added on 2026-12-24, when the UI was simplified and features were
+cut (see the note at the top of `REQUIREMENTS.md`). Entries of finished sessions
+describe what was built at the time and are left as they were; where they differ
+from the requirements, the requirements win.
+
+S3–S5 are pure logic and could run in parallel with S6–S7
 if two agents are available; everything else is sequential.
 
 ---
@@ -504,13 +514,111 @@ of the group counts.
 neutrals, and re-deriving it with a contrast check is its own session. The full
 accessibility audit and the contrast measurement remain S21's.
 
-### S17 — Budgets
+---
 
-**Scope.** Monthly budget, global and per project; consumption bar with
-percentage; warning state at a configurable threshold, default 80%; exceeded
-state above 100%; both marked by text as well as colour; persistence; no warning
-where no budget is set. Plus the `MAY` linear projection, labelled an estimate
-and hidden before three days of the month have elapsed.
+## Phase 6b — Simplified UI
+
+The interface had too many controls: 30 on the overview with the reference data,
+with the scope offered both as a dropdown and on every row. These four sessions
+replace filtering with clicking into things and remove what was cut. Sketch:
+`docs/design/simplified-ui-sketch.html` (clickable, invented data). The app stays
+usable and green after each one, so some old parts live on for a session or two.
+
+Each session also updates the parts of `CLAUDE.md` it makes untrue, and deletes
+the translation keys, styles and tests of what it removes. Before deleting a
+test, check which property it guarded and whether that property still exists.
+
+### S16c — Pages instead of scope
+
+**Goal.** Where the user is decides what the figures cover.
+
+**Scope.** `page` becomes a location: start, project (with its key), session
+(with its ID), plus the existing price page until S16d. Project rows and session
+rows open pages instead of expanding; each page links back. The model breakdown
+becomes a tab on the start and project pages. The trend section moves onto both
+pages unchanged until S16e. The existing session detail moves onto the session
+page unchanged until S16f. Removed: the scope dropdown and row buttons, the
+grouping toggle, all expansion state, the Models and Trend pages. Sessions
+without a project show their folder.
+
+**Exit.** `e2e/navigation.spec.ts` rewritten: start → project → session → back
+twice, with period, sort order and focus on the new heading asserted.
+
+**Trap.** A period change or a rescan can remove the project or session that is
+open. Decide in the plan what the page then shows; it must not be a blank page or
+a zero that looks real. The folder display on hover is an absolute path and must
+stay out of `textContent` (NFR-6).
+
+### S16d — Settings page
+
+**Goal.** Everything set once and rarely looked at moves out of the way.
+
+**Scope.** A settings page with language, own prices, data (roots, accounts,
+profiles, custom folders, problem count, `costBasis` and `provider`) and the
+version. Own prices get an on/off switch. The price table loses its 5-minute
+cache and web search columns and the list of models not in the data. The
+navigation bar, the language switcher in the app bar and the status bar are
+removed; the time of the last scan moves to the top of every page.
+
+**Exit.** Playwright spec: enter a price, see the second total on the start page,
+switch own prices off, see it disappear, switch them on, the price is still
+there. Unit tests for loading prices saved and exported in the old format.
+
+**Trap.** Users have saved overrides with six fields. Loading them must follow
+US-4.2 and must not drop a whole row because of an unknown field. Today "own
+prices configured" means "any override exists"; that has to become the switch,
+and an existing user with overrides must start with it switched on.
+
+### S16e — Start and project pages: period menu, chart, lists
+
+**Goal.** The two list pages look like the sketch.
+
+**Scope.** One period menu, starting at "Dieser Monat". The headline with session
+count, comparison with the same days of the previous month, and the total at own
+prices. The hand-rolled column chart with automatic steps, which replaces the
+trend section and its day/month switch. Lists reduced to name, bar and cost; the
+two sort orders; the first eight sessions with "show all". Data gaps as sentences
+below the list. The second cost column and the recomputation note are removed.
+
+**Exit.** Playwright specs for the period menu, the chart's values by keyboard,
+and an empty current month offering "Alles". `npm run regression` still passes,
+and "Alles" on the reference data shows 1,413.59 USD.
+
+**Trap.** Week steps do not exist yet: `src/model/time-buckets.ts` knows days and
+months. The model layer has no clock, so "today" for the comparison is passed in.
+Specs that relied on the old default period "Alles" will see an empty month,
+because their fixtures have fixed dates.
+
+**Size.** The largest of the four. If the plan exceeds the sizing rules, split it
+into the chart (with its model code) and the lists.
+
+### S16f — Session page and removal of cut features
+
+**Goal.** One answer to "what did this session's money go on".
+
+**Scope.** The session page from US-3.1: the estimated cost split, cost per model
+when there is more than one, and the request list with bars. Removed: the token
+category table based on `usage`, tool usage, the recomputation panel with its
+5-minute bracket and deviation figures. Then the model code nobody calls any more
+is deleted, including tool counting in the parser, folder grouping in the report
+and the bracket in `recompute.ts`.
+
+**Exit.** Unit tests for the split, including a model without a list price. All
+exit commands of S16b.
+
+**Trap.** `recompute.ts` stays: it feeds both the total at own prices and, with
+the shipped prices, this split. The split must use the shipped list prices even
+when own prices are on. It will not add up exactly to the measured total, because
+the cache write price is an assumption; show the difference honestly through the
+"≈" and never scale it away.
+
+### S17 — Monthly budget
+
+**Scope.** One monthly budget, set in the settings; a bar with percentage on the
+start page while the period is "Dieser Monat"; warning from 80%, exceeded above
+100%, both marked by text as well as colour; persistence; nothing shown without a
+budget. Not included: budgets per project, a configurable threshold, a
+projection.
 
 **Exit.** Playwright spec: set a low budget, assert the warning state appears.
 
@@ -520,29 +628,15 @@ and hidden before three days of the month have elapsed.
 
 ### S18 — Charts
 
-**Goal.** The breakdowns as pictures.
+**Absorbed by S16e** (2026-12-24). The remaining charts are one column chart and
+the bars in list rows, all hand-rolled; no charting library is chosen or added.
 
-**Scope.** **First deliverable: choose the charting library**, against the
-US-3.3 criteria — stable, maintained, SVG or Canvas, Preact-compatible, no
-runtime network, EUPL-1.2-compatible licence, no React or date library or
-CSS-in-JS in its transitive tree, acceptable bundle size. Record the choice and
-the reasoning in `CLAUDE.md` before writing chart code. Then: cost per project as
-bars, cost over time as line or columns, token categories per session as stacked
-bars. Every chart keeps its tabular equivalent visible on the same screen.
-Charts use the app's CSS custom properties and survive a window resize.
+### S19 — CSV export
 
-**Exit.** Playwright spec asserting chart *and* table are both present; a
-bundle-size check recorded before and after.
-
-**Trap.** If no library clears the bar, hand-rolled SVG is the correct outcome,
-not a reason to lower the bar.
-
-### S19 — Export
-
-**Scope.** CSV and JSON export honouring the active range and grouping and
-stating them in a header; locale-dependent CSV (German: semicolons, decimal
-comma; English: commas, decimal point; UTF-8 BOM in both); the save dialog;
-copy-a-figure to clipboard.
+**Scope.** CSV export of what the current page covers for the active period, both
+stated in a header; locale-dependent format (German: semicolons, decimal comma;
+English: commas, decimal point; UTF-8 BOM in both); the save dialog. Not
+included: JSON, copying a figure to the clipboard.
 
 **The NFR-6 session.** Exports carry aggregates and session metadata only.
 Write the test that asserts an export contains no `systemPrompt`, no
@@ -550,19 +644,19 @@ Write the test that asserts an export contains no `systemPrompt`, no
 paths — and run it against fixtures that *contain* all of those, so the test can
 actually fail.
 
-**Exit.** Playwright spec exporting both formats and asserting file contents;
+**Exit.** Playwright spec exporting from each page and asserting file contents;
 the privacy test green.
 
 ### S20 — Live update + manual refresh
 
 **Scope.** Watching the discovered roots; updates within ~5 seconds of a new
 `result` line; only changed files re-parsed; UI state preserved across an update
-(expansion, sort, scroll, filter); debouncing of change bursts; tolerance of a
-partially written last line; an on/off switch; the manual "Aktualisieren" action
+(open page, tab, sort, scroll, period); debouncing of change bursts; tolerance of
+a partially written last line; the manual "Aktualisieren" action
 with last-scan time and progress for long scans.
 
 **Exit.** Test that appends a `result` line to a fixture and asserts the total
-updates and expansion state survives. A test that appends **half** a line and
+updates while the open page and scroll position survive. A test that appends **half** a line and
 asserts it is not counted as malformed, then completes it and asserts it counts.
 
 **Trap.** The partial-line case is the one that will actually happen in
@@ -616,7 +710,6 @@ here, and keep the session's scope free of new features so there is room.
 
 ## Deferred beyond v1.0
 
-- Tool-level cost *attribution* (US-3.2 `MAY`) — open research question.
 - `claude-code-sessions` support — untestable until a machine is found that has
   `audit.jsonl` under that root (`REQUIREMENTS.md` open point 1).
 - Anything in the vision's out-of-scope list: team roll-ups, network access,
