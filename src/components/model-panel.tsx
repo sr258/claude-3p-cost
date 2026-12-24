@@ -5,12 +5,14 @@
  * Q2) — this component only ever receives a global or group-level
  * `ModelBreakdown` / `CostTotals` pair.
  *
- * S16a §5.5: lives on its own page (`page === "models"`), not docked beside
- * the overview table — a `<section>`, not an `<aside>`, because on its own
- * page it IS the main content. `onClose` and `onResetScope` are gone: a page
- * cannot be closed, and the scope reset control moved to the context bar's
- * `ScopeSelect`. What stays is the scope *label* — the page states what it
- * is showing.
+ * S16a §5.5 made it a `<section>`, not an `<aside>`, and dropped `onClose`
+ * and `onResetScope`. S16c made it the "Models" TAB of the start and
+ * project pages (`ReportTabs`, plan D5) rather than a page of its own:
+ * there is no Models page and no scope control any more, because the open
+ * page IS the scope — `app.tsx` passes the report's breakdown on the start
+ * page and the group's on a project page. What stays is the scope *label*,
+ * and `models.heading` as the section's `aria-label` (its only accessible
+ * name, since the tab panel carries no visible heading of its own).
  *
  * Shares are computed against `ModelBreakdown.costMicroUsd` (the sum over
  * `modelUsage`), never against `totals.costMicroUsd` (the authoritative

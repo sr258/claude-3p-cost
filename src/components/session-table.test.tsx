@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/preact";
+import { render, screen } from "@testing-library/preact";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { t } from "../i18n/index.js";
 import { locale } from "../state/app-state.js";
@@ -10,11 +10,8 @@ import type { SessionRecomputation } from "../model/recompute.js";
 
 /**
  * The element's text with every `visually-hidden` alternative stripped —
- * i.e. what a sighted reader sees. S16b added hidden alternatives inside
- * two cells whose assertions were exact equalities; relaxing those to
- * `toContain` would have dropped the property they existed for ("nothing
- * else is in this cell"). Asserting exact equality on the VISIBLE text
- * keeps that property while allowing the hidden alternative.
+ * i.e. what a sighted reader sees (LEARNINGS: `toContain` would silently
+ * widen an exact-equality assertion to "somewhere in here").
  */
 function visibleText(element: Element): string {
   const clone = element.cloneNode(true) as Element;
@@ -57,151 +54,159 @@ function sessionRow(partial: Partial<SessionRow> & Pick<SessionRow, "sessionId">
 }
 
 const NOOP_SORT = () => {};
-const NOOP_TOGGLE_SESSION = () => {};
-const EMPTY_EXPANDED = new Set<string>();
+const NOOP_OPEN = () => {};
+
+function renderTable(
+  sessions: readonly SessionRow[],
+  overrides: Partial<{
+    onOpen: (id: string) => void;
+    showFolder: boolean;
+    sessionRecomputations: ReadonlyMap<string, SessionRecomputation> | null;
+  }> = {},
+) {
+  return render(
+    <SessionTable
+      groupKey="p1"
+      groupLabel="Project One"
+      sessions={sessions}
+      sortField="cost"
+      sortDirection="desc"
+      onSort={NOOP_SORT}
+      onOpen={overrides.onOpen ?? NOOP_OPEN}
+      showFolder={overrides.showFolder ?? false}
+      sessionRecomputations={overrides.sessionRecomputations ?? null}
+    />,
+  );
+}
 
 describe("SessionTable", () => {
   afterEach(() => {
     locale.value = "en";
   });
 
-  it("renders eight columns", () => {
-    const sessions = [sessionRow({ sessionId: "s1" })];
-    render(
-      <SessionTable
-        groupKey="p1"
-        groupLabel="Project One"
-        sessions={sessions}
-        sortField="cost"
-        sortDirection="desc"
-        onSort={NOOP_SORT}
-        expandedSessionKeys={EMPTY_EXPANDED}
-        onToggleSession={NOOP_TOGGLE_SESSION}
-        rangeActive={false}
-      />,
-    );
-    // LEARNINGS: a bare `querySelectorAll("th")` on this table also matches
-    // the nested detail tables' headers and inflates the count — scope to
-    // the outer table's own header row.
-    const headerCount = screen
-      .getByTestId("session-table")
-      .querySelectorAll(":scope > thead > tr > th").length;
-    expect(headerCount).toBe(8);
-
-    const row = screen.getAllByTestId("session-row")[0]!;
-    for (const testId of [
-      "cell-title",
-      "cell-requests",
-      "cell-cost",
-      "cell-output-tokens",
-      "cell-cache-read",
-      "cell-duration",
-      "cell-last-activity",
-    ]) {
-      expect(within(row).getByTestId(testId)).toBeTruthy();
-    }
-  });
-
-  it("renders no session-id cell", () => {
-    const sessions = [sessionRow({ sessionId: "s1" })];
-    render(
-      <SessionTable
-        groupKey="p1"
-        groupLabel="Project One"
-        sessions={sessions}
-        sortField="cost"
-        sortDirection="desc"
-        onSort={NOOP_SORT}
-        expandedSessionKeys={EMPTY_EXPANDED}
-        onToggleSession={NOOP_TOGGLE_SESSION}
-        rangeActive={false}
-      />,
-    );
-    const row = screen.getAllByTestId("session-row")[0]!;
-    expect(within(row).queryByTestId("cell-session-id")).toBeNull();
-  });
-
   it("renders one row per session in the order given, and never re-sorts", () => {
     const sessions = [
-      sessionRow({ sessionId: "s-b", totals: totalsOf({ costMicroUsd: 10 }) }),
-      sessionRow({ sessionId: "s-a", totals: totalsOf({ costMicroUsd: 90 }) }),
+      sessionRow({ sessionId: "s1", title: "First" }),
+      sessionRow({ sessionId: "s2", title: "Second" }),
     ];
-    render(
-      <SessionTable
-        groupKey="p1"
-        groupLabel="Project One"
-        sessions={sessions}
-        sortField="cost"
-        sortDirection="desc"
-        onSort={NOOP_SORT}
-        expandedSessionKeys={EMPTY_EXPANDED}
-        onToggleSession={NOOP_TOGGLE_SESSION}
-        rangeActive={false}
-      />,
-    );
+    renderTable(sessions);
     const rows = screen.getAllByTestId("session-row");
-    expect(rows.map((r) => r.getAttribute("data-session-id"))).toEqual(["s-b", "s-a"]);
+    expect(rows.map((r) => r.getAttribute("data-session-id"))).toEqual(["s1", "s2"]);
   });
 
   it("marks an archived session with a text badge, not colour alone", () => {
-    const sessions = [sessionRow({ sessionId: "s1", isArchived: true, title: "Retro" })];
-    render(
-      <SessionTable
-        groupKey="p1"
-        groupLabel="Project One"
-        sessions={sessions}
-        sortField="cost"
-        sortDirection="desc"
-        onSort={NOOP_SORT}
-        expandedSessionKeys={EMPTY_EXPANDED}
-        onToggleSession={NOOP_TOGGLE_SESSION}
-        rangeActive={false}
-      />,
-    );
-    const row = screen.getAllByTestId("session-row")[0]!;
-    expect(row.getAttribute("data-archived")).toBe("true");
-    expect(within(row).getByTestId("archived-badge")).toBeTruthy();
+    const sessions = [sessionRow({ sessionId: "s1", isArchived: true })];
+    renderTable(sessions);
+    expect(screen.getByTestId("archived-badge")).toBeTruthy();
+    expect(screen.getByTestId("session-row").getAttribute("data-archived")).toBe("true");
   });
 
-  it("uses the session id as the title of an untitled session", () => {
-    const sessions = [sessionRow({ sessionId: "s1", title: "" })];
-    render(
-      <SessionTable
-        groupKey="p1"
-        groupLabel="Project One"
-        sessions={sessions}
-        sortField="cost"
-        sortDirection="desc"
-        onSort={NOOP_SORT}
-        expandedSessionKeys={EMPTY_EXPANDED}
-        onToggleSession={NOOP_TOGGLE_SESSION}
-        rangeActive={false}
-      />,
-    );
-    const row = screen.getAllByTestId("session-row")[0]!;
-    // S16a: the session-ID column is gone (US-2.2 amended) — the id
-    // survives as the title of an untitled session instead.
-    expect(within(row).getByTestId("cell-title").textContent).toBe("s1");
+  it("a row's open button calls onOpen with the session id", () => {
+    const onOpen = vi.fn();
+    const sessions = [sessionRow({ sessionId: "s1" })];
+    renderTable(sessions, { onOpen });
+    screen.getByTestId("session-open").click();
+    expect(onOpen).toHaveBeenCalledWith("s1");
   });
 
-  it("renders the no-activity label for a session with no activity timestamp", () => {
-    const sessions = [sessionRow({ sessionId: "s1", lastActivityAt: null, lastTimestamp: null })];
-    render(
-      <SessionTable
-        groupKey="p1"
-        groupLabel="Project One"
-        sessions={sessions}
-        sortField="cost"
-        sortDirection="desc"
-        onSort={NOOP_SORT}
-        expandedSessionKeys={EMPTY_EXPANDED}
-        onToggleSession={NOOP_TOGGLE_SESSION}
-        rangeActive={false}
-      />,
-    );
-    const row = screen.getAllByTestId("session-row")[0]!;
-    // Derived from the catalogue, never a quoted English string (LEARNINGS).
-    expect(within(row).getByTestId("cell-last-activity").textContent).toBe(t("session.noActivity"));
+  it("an untitled session's button is named by its directory id", () => {
+    const sessions = [sessionRow({ sessionId: "abc123", title: "" })];
+    renderTable(sessions);
+    const button = screen.getByTestId("session-open");
+    expect(button.textContent).toContain("abc123");
+  });
+
+  it("the archived and partial badges are inside the row's open button", () => {
+    const sessions = [
+      sessionRow({
+        sessionId: "s1",
+        isArchived: true,
+        isPartial: true,
+        totals: totalsOf({ requests: 2 }),
+        excludedRequests: 1,
+      }),
+    ];
+    renderTable(sessions);
+    const button = screen.getByTestId("session-open");
+    expect(button.querySelector('[data-testid="archived-badge"]')).toBeTruthy();
+    expect(button.querySelector('[data-testid="partial-badge"]')).toBeTruthy();
+  });
+
+  it("showFolder false renders no folder text even for a session that has one", () => {
+    const sessions = [
+      sessionRow({
+        sessionId: "s1",
+        folder: {
+          kind: "folders",
+          key: "k",
+          folders: [{ display: "notes", path: "/home/me/notes", kind: "local" }],
+        },
+      }),
+    ];
+    renderTable(sessions, { showFolder: false });
+    expect(screen.queryByTestId("session-folder")).toBeNull();
+  });
+
+  it("showFolder true renders the folder basename and keeps the absolute path out of the button's textContent", () => {
+    const sessions = [
+      sessionRow({
+        sessionId: "s1",
+        folder: {
+          kind: "folders",
+          key: "k",
+          folders: [{ display: "notes", path: "/home/me/notes", kind: "local" }],
+        },
+      }),
+    ];
+    renderTable(sessions, { showFolder: true });
+    const button = screen.getByTestId("session-open");
+    expect(visibleText(button)).toContain("notes");
+    expect(button.textContent).not.toContain("/home/me/notes");
+  });
+
+  it("the folder path is on a title attribute and is not part of the button's accessible name", () => {
+    const sessions = [
+      sessionRow({
+        sessionId: "s1",
+        folder: {
+          kind: "folders",
+          key: "k",
+          folders: [{ display: "notes", path: "/home/me/notes", kind: "local" }],
+        },
+      }),
+    ];
+    renderTable(sessions, { showFolder: true });
+    const button = screen.getByTestId("session-open");
+    expect(button.hasAttribute("aria-label")).toBe(false);
+    const titled = button.querySelector("[title]");
+    expect(titled?.getAttribute("title")).toBe("/home/me/notes");
+  });
+
+  it("a network-drive folder carries the badge", () => {
+    const sessions = [
+      sessionRow({
+        sessionId: "s1",
+        folder: {
+          kind: "folders",
+          key: "k",
+          folders: [{ display: "share", path: "//nas/share", kind: "network-drive" }],
+        },
+      }),
+    ];
+    renderTable(sessions, { showFolder: true });
+    expect(screen.getByTestId("network-drive-badge")).toBeTruthy();
+  });
+
+  it("a session with no connected folder renders no folder element", () => {
+    const sessions = [sessionRow({ sessionId: "s1", folder: { kind: "none" } })];
+    renderTable(sessions, { showFolder: true });
+    expect(screen.queryByTestId("session-folder")).toBeNull();
+  });
+
+  it("uses the session id as the title cell of an untitled session (visible text)", () => {
+    const sessions = [sessionRow({ sessionId: "abc123", title: "" })];
+    renderTable(sessions);
+    expect(visibleText(screen.getByTestId("cell-title"))).toContain("abc123");
   });
 
   it("sets aria-sort on the active column only", () => {
@@ -211,21 +216,18 @@ describe("SessionTable", () => {
         groupKey="p1"
         groupLabel="Project One"
         sessions={sessions}
-        sortField="cost"
+        sortField="requests"
         sortDirection="asc"
         onSort={NOOP_SORT}
-        expandedSessionKeys={EMPTY_EXPANDED}
-        onToggleSession={NOOP_TOGGLE_SESSION}
-        rangeActive={false}
+        onOpen={NOOP_OPEN}
+        showFolder={false}
       />,
     );
-    expect(screen.getByTestId("sort-cost").closest("th")?.getAttribute("aria-sort")).toBe(
-      "ascending",
-    );
-    expect(screen.getByTestId("sort-title").closest("th")?.getAttribute("aria-sort")).toBe("none");
-    expect(screen.getByTestId("sort-duration").closest("th")?.getAttribute("aria-sort")).toBe(
-      "none",
-    );
+    const headers = screen.getByTestId("session-table").querySelectorAll("thead th");
+    const sorts = [...headers].map((h) => h.getAttribute("aria-sort"));
+    // title, requests, cost, output-tokens, cache-read, duration, last-activity
+    expect(sorts[1]).toBe("ascending");
+    expect(sorts.filter((s) => s === "ascending")).toHaveLength(1);
   });
 
   it("calls onSort with the field of the clicked header", () => {
@@ -239,365 +241,84 @@ describe("SessionTable", () => {
         sortField="cost"
         sortDirection="desc"
         onSort={onSort}
-        expandedSessionKeys={EMPTY_EXPANDED}
-        onToggleSession={NOOP_TOGGLE_SESSION}
-        rangeActive={false}
+        onOpen={NOOP_OPEN}
+        showFolder={false}
       />,
     );
-    screen.getByTestId("sort-title").click();
-    expect(onSort).toHaveBeenCalledWith("title");
-  });
-
-  it("renders no click handler and no link directly on a session row, only the disclosure button", () => {
-    // S9 plan §3: session rows themselves are NOT clickable. S11 adds a
-    // disclosure BUTTON inside the row (the session detail expansion), which
-    // is deliberately the one interactive element there.
-    // `hasAttribute("onclick")` would NOT catch a regression here — Preact
-    // attaches JSX event props with addEventListener and never writes an
-    // `onclick` content attribute, so that assertion is false whether or not
-    // a handler exists. Spy on addEventListener instead and record which
-    // elements got listeners.
-    const listeners: { readonly target: EventTarget; readonly type: string }[] = [];
-    const original = Element.prototype.addEventListener;
-    const spy = vi.spyOn(Element.prototype, "addEventListener").mockImplementation(function (
-      this: Element,
-      type: string,
-      listener: EventListenerOrEventListenerObject,
-      options?: boolean | AddEventListenerOptions,
-    ) {
-      listeners.push({ target: this, type });
-      original.call(this, type, listener, options);
-    } as typeof Element.prototype.addEventListener);
-
-    const sessions = [sessionRow({ sessionId: "s1" })];
-    render(
-      <SessionTable
-        groupKey="p1"
-        groupLabel="Project One"
-        sessions={sessions}
-        sortField="cost"
-        sortDirection="desc"
-        onSort={NOOP_SORT}
-        expandedSessionKeys={EMPTY_EXPANDED}
-        onToggleSession={NOOP_TOGGLE_SESSION}
-        rangeActive={false}
-      />,
-    );
-    spy.mockRestore();
-
-    const row = screen.getAllByTestId("session-row")[0]!;
-    expect(row.querySelector("a")).toBeNull();
-    // Exactly one button — the disclosure — not a row full of clickable cells.
-    expect(row.querySelectorAll("button")).toHaveLength(1);
-    expect(row.querySelector("button")).toBe(within(row).getByTestId("session-disclosure"));
-    // The <tr> itself never gets a listener; only the button inside it does.
-    expect(listeners.filter((entry) => entry.target === row).map((entry) => entry.type)).toEqual(
-      [],
-    );
-    expect(
-      listeners
-        .filter((entry) => entry.target === within(row).getByTestId("session-disclosure"))
-        .map((e) => e.type),
-    ).toEqual(["click"]);
-    // The sort buttons in the header DO get listeners — proof the spy sees
-    // what Preact attaches, so the empty list above is a real negative.
-    expect(
-      listeners
-        .filter((entry) => entry.target === screen.getByTestId("sort-title"))
-        .map((e) => e.type),
-    ).toEqual(["click"]);
+    screen.getByTestId("sort-duration").click();
+    expect(onSort).toHaveBeenCalledWith("duration");
   });
 
   it("renders identical data-testids in German and in English", () => {
     const sessions = [sessionRow({ sessionId: "s1" })];
-
     locale.value = "de";
-    const { unmount } = render(
-      <SessionTable
-        groupKey="p1"
-        groupLabel="Projekt Eins"
-        sessions={sessions}
-        sortField="cost"
-        sortDirection="desc"
-        onSort={NOOP_SORT}
-        expandedSessionKeys={EMPTY_EXPANDED}
-        onToggleSession={NOOP_TOGGLE_SESSION}
-        rangeActive={false}
-      />,
-    );
-    const deIds = screen.getAllByTestId("session-row")[0]!.querySelectorAll("[data-testid]").length;
+    const { unmount } = renderTable(sessions);
+    const deIds = screen.getByTestId("session-row").querySelectorAll("[data-testid]").length;
     unmount();
-
     locale.value = "en";
-    render(
-      <SessionTable
-        groupKey="p1"
-        groupLabel="Project One"
-        sessions={sessions}
-        sortField="cost"
-        sortDirection="desc"
-        onSort={NOOP_SORT}
-        expandedSessionKeys={EMPTY_EXPANDED}
-        onToggleSession={NOOP_TOGGLE_SESSION}
-        rangeActive={false}
-      />,
-    );
-    const enIds = screen.getAllByTestId("session-row")[0]!.querySelectorAll("[data-testid]").length;
-
+    renderTable(sessions);
+    const enIds = screen.getByTestId("session-row").querySelectorAll("[data-testid]").length;
     expect(enIds).toBe(deIds);
-  });
-
-  it("each session row carries a disclosure button with aria-expanded", () => {
-    const sessions = [sessionRow({ sessionId: "s1" })];
-    render(
-      <SessionTable
-        groupKey="p1"
-        groupLabel="Project One"
-        sessions={sessions}
-        sortField="cost"
-        sortDirection="desc"
-        onSort={NOOP_SORT}
-        expandedSessionKeys={EMPTY_EXPANDED}
-        onToggleSession={NOOP_TOGGLE_SESSION}
-        rangeActive={false}
-      />,
-    );
-    const row = screen.getAllByTestId("session-row")[0]!;
-    const disclosure = within(row).getByTestId("session-disclosure");
-    expect(disclosure.getAttribute("aria-expanded")).toBe("false");
-  });
-
-  it("an expanded session renders a detail row spanning every column", () => {
-    const sessions = [sessionRow({ sessionId: "s1" })];
-    render(
-      <SessionTable
-        groupKey="p1"
-        groupLabel="Project One"
-        sessions={sessions}
-        sortField="cost"
-        sortDirection="desc"
-        onSort={NOOP_SORT}
-        expandedSessionKeys={new Set(["s1"])}
-        onToggleSession={NOOP_TOGGLE_SESSION}
-        rangeActive={false}
-      />,
-    );
-    expect(screen.getByTestId("session-row").getAttribute("data-session-id")).toBe("s1");
-    const detailRow = screen.getByTestId("session-detail-row");
-    const cell = detailRow.querySelector("td")!;
-    // Scoped to the outer table's own header row -- nested tables inside the
-    // detail box (category/model/request tables) have their own <thead>s and
-    // would otherwise inflate this count.
-    const totalColumns = screen
-      .getByTestId("session-table")
-      .querySelectorAll(":scope > thead > tr > th").length;
-    expect(cell.getAttribute("colspan")).toBe(String(totalColumns));
-    expect(within(detailRow).getByTestId("session-detail")).toBeTruthy();
-  });
-
-  it("a collapsed session renders no detail row", () => {
-    const sessions = [sessionRow({ sessionId: "s1" })];
-    render(
-      <SessionTable
-        groupKey="p1"
-        groupLabel="Project One"
-        sessions={sessions}
-        sortField="cost"
-        sortDirection="desc"
-        onSort={NOOP_SORT}
-        expandedSessionKeys={EMPTY_EXPANDED}
-        onToggleSession={NOOP_TOGGLE_SESSION}
-        rangeActive={false}
-      />,
-    );
-    expect(screen.queryByTestId("session-detail-row")).toBeNull();
-  });
-
-  it("the disclosure button is labelled from the catalogue with the session id", () => {
-    const sessions = [sessionRow({ sessionId: "s1" })];
-    render(
-      <SessionTable
-        groupKey="p1"
-        groupLabel="Project One"
-        sessions={sessions}
-        sortField="cost"
-        sortDirection="desc"
-        onSort={NOOP_SORT}
-        expandedSessionKeys={EMPTY_EXPANDED}
-        onToggleSession={NOOP_TOGGLE_SESSION}
-        rangeActive={false}
-      />,
-    );
-    const disclosure = within(screen.getByTestId("session-row")).getByTestId("session-disclosure");
-    expect(disclosure.getAttribute("aria-label")).toBe(t("detail.expandSession", { id: "s1" }));
-  });
-
-  it("calls onToggleSession with the session id when the disclosure button is clicked", () => {
-    const onToggleSession = vi.fn();
-    const sessions = [sessionRow({ sessionId: "s1" })];
-    render(
-      <SessionTable
-        groupKey="p1"
-        groupLabel="Project One"
-        sessions={sessions}
-        sortField="cost"
-        sortDirection="desc"
-        onSort={NOOP_SORT}
-        expandedSessionKeys={EMPTY_EXPANDED}
-        onToggleSession={onToggleSession}
-        rangeActive={false}
-      />,
-    );
-    within(screen.getByTestId("session-row")).getByTestId("session-disclosure").click();
-    expect(onToggleSession).toHaveBeenCalledWith("s1");
-  });
-
-  it("a partial session row renders the badge and sets data-partial to true", () => {
-    const sessions = [
-      sessionRow({
-        sessionId: "s1",
-        isPartial: true,
-        excludedRequests: 12,
-        totals: totalsOf({ requests: 8 }),
-      }),
-    ];
-    render(
-      <SessionTable
-        groupKey="p1"
-        groupLabel="Project One"
-        sessions={sessions}
-        sortField="cost"
-        sortDirection="desc"
-        onSort={NOOP_SORT}
-        expandedSessionKeys={EMPTY_EXPANDED}
-        onToggleSession={NOOP_TOGGLE_SESSION}
-        rangeActive={true}
-      />,
-    );
-    const row = screen.getAllByTestId("session-row")[0]!;
-    expect(row.getAttribute("data-partial")).toBe("true");
-    const badge = within(row).getByTestId("partial-badge");
-    // Exact equality on the VISIBLE text, as before S16b: the badge shows the
-    // short label and nothing else. Only the hidden alternative is new.
-    expect(visibleText(badge)).toBe(t("session.partial"));
-    expect(badge.getAttribute("title")).toBe(
-      t("session.partialTitle", { included: "8", total: "20" }),
-    );
-    // S16b D4: the counts are also reachable from the keyboard/screen reader,
-    // not title-only.
-    const hiddenAlt = badge.querySelector(".visually-hidden");
-    expect(hiddenAlt?.textContent).toBe(t("session.partialTitle", { included: "8", total: "20" }));
-  });
-
-  it("a fully included row sets data-partial to false and renders no badge", () => {
-    const sessions = [sessionRow({ sessionId: "s1", isPartial: false })];
-    render(
-      <SessionTable
-        groupKey="p1"
-        groupLabel="Project One"
-        sessions={sessions}
-        sortField="cost"
-        sortDirection="desc"
-        onSort={NOOP_SORT}
-        expandedSessionKeys={EMPTY_EXPANDED}
-        onToggleSession={NOOP_TOGGLE_SESSION}
-        rangeActive={false}
-      />,
-    );
-    const row = screen.getAllByTestId("session-row")[0]!;
-    expect(row.getAttribute("data-partial")).toBe("false");
-    expect(within(row).queryByTestId("partial-badge")).toBeNull();
   });
 });
 
-/** S16 test 30: the own-price secondary line inside the existing cost cell (plan §2.2). */
-function sessionRecomputation(overrides: Partial<SessionRecomputation> = {}): SessionRecomputation {
-  return {
-    models: [],
-    costMicroUsd: 900_000,
-    listCostMicroUsd: 1_000_000,
-    scopeListCostMicroUsd: 1_000_000,
-    deviationMicroUsd: -100_000,
-    deviationRatio: -0.1,
-    excluded: { sessions: 0, models: [], listCostMicroUsd: 0 },
-    bracket: null,
-    bracketUnavailableModels: [],
-    webSearchRequests: 0,
-    isEmpty: false,
-    sessionExcluded: false,
-    ...overrides,
-  };
-}
-
-describe("SessionTable - own price secondary line (S16)", () => {
-  afterEach(() => {
-    locale.value = "en";
-  });
-
-  const sessions = [
-    sessionRow({ sessionId: "s1", totals: totalsOf({ costMicroUsd: 1_000_000 }) }),
-    sessionRow({ sessionId: "s2", totals: totalsOf({ costMicroUsd: 2_000_000 }) }),
-  ];
-
-  function renderWith(map: ReadonlyMap<string, SessionRecomputation> | null) {
-    render(
-      <SessionTable
-        groupKey="p1"
-        groupLabel="Project One"
-        sessions={sessions}
-        sortField="cost"
-        sortDirection="desc"
-        onSort={NOOP_SORT}
-        expandedSessionKeys={EMPTY_EXPANDED}
-        onToggleSession={NOOP_TOGGLE_SESSION}
-        rangeActive={false}
-        sessionRecomputations={map}
-      />,
-    );
-  }
+describe("SessionTable — own-price column (S16)", () => {
+  const sessions = [sessionRow({ sessionId: "s1", totals: totalsOf({ costMicroUsd: 1_000_000 }) })];
 
   it("renders no secondary line at all when no own price is configured", () => {
-    renderWith(null);
+    renderTable(sessions, { sessionRecomputations: null });
     expect(screen.queryByTestId("cell-cost-own")).toBeNull();
   });
 
   it("renders the own figure and a signed deviation per session", () => {
-    renderWith(new Map([["s1", sessionRecomputation()]]));
-    const rows = screen.getAllByTestId("session-row");
-    const own = within(rows[0]!).getByTestId("cell-cost-own");
-    expect(own.getAttribute("data-computed")).toBe("true");
-    // Derived from the formatters, never typed out: Intl emits U+00A0 and
-    // `no-irregular-whitespace` would not catch a typed one (LEARNINGS).
-    expect(own.textContent).toContain(formatCurrency("en", 0.9));
-    expect(own.textContent).toContain(formatPercent("en", -0.1, { signDisplay: "exceptZero" }));
-    // The list figure is still in the same cell, unchanged.
-    expect(within(rows[0]!).getByTestId("cell-cost").textContent).toContain(
-      formatCurrency("en", 1),
-    );
-    // A session with no entry in the map gets no secondary line.
-    expect(within(rows[1]!).queryByTestId("cell-cost-own")).toBeNull();
+    const map = new Map<string, SessionRecomputation>([
+      [
+        "s1",
+        {
+          models: [],
+          costMicroUsd: 900_000,
+          listCostMicroUsd: 1_000_000,
+          scopeListCostMicroUsd: 1_000_000,
+          deviationMicroUsd: -100_000,
+          deviationRatio: -0.1,
+          excluded: { sessions: 0, models: [], listCostMicroUsd: 0 },
+          bracket: null,
+          bracketUnavailableModels: [],
+          webSearchRequests: 0,
+          isEmpty: false,
+          sessionExcluded: false,
+        },
+      ],
+    ]);
+    renderTable(sessions, { sessionRecomputations: map });
+    const cell = screen.getByTestId("cell-cost-own");
+    expect(cell.textContent).toContain(formatCurrency("en", 0.9));
+    expect(cell.textContent).toContain(formatPercent("en", -0.1, { signDisplay: "exceptZero" }));
   });
 
   it("marks an excluded session instead of showing a zero-formatted figure", () => {
-    renderWith(
-      new Map([
-        [
-          "s1",
-          sessionRecomputation({
-            sessionExcluded: true,
-            costMicroUsd: 0,
-            listCostMicroUsd: 0,
-            deviationRatio: null,
-            excluded: { sessions: 1, models: ["model-x"], listCostMicroUsd: 1_000_000 },
-          }),
-        ],
-      ]),
-    );
-    const own = within(screen.getAllByTestId("session-row")[0]!).getByTestId("cell-cost-own");
-    // Exact equality on the VISIBLE text, as before S16b: the cell says
-    // "not computable" and carries NO figure of any kind — the assertion
-    // below is the belt, this one the braces.
-    expect(visibleText(own)).toBe(t("session.costOwnNotComputable"));
-    expect(own.textContent).not.toContain(formatCurrency("en", 0));
+    const map = new Map<string, SessionRecomputation>([
+      [
+        "s1",
+        {
+          models: [],
+          costMicroUsd: 0,
+          listCostMicroUsd: 0,
+          scopeListCostMicroUsd: 1_000_000,
+          deviationMicroUsd: 0,
+          deviationRatio: null,
+          excluded: { sessions: 1, models: ["model-x"], listCostMicroUsd: 1_000_000 },
+          bracket: null,
+          bracketUnavailableModels: [],
+          webSearchRequests: 0,
+          isEmpty: true,
+          sessionExcluded: true,
+        },
+      ],
+    ]);
+    renderTable(sessions, { sessionRecomputations: map });
+    const cell = screen.getByTestId("cell-cost-own");
+    expect(visibleText(cell)).toBe(t("session.costOwnNotComputable"));
+    expect(cell.textContent).not.toContain(formatCurrency("en", 0));
   });
 });

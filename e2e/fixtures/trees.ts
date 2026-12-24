@@ -1024,3 +1024,79 @@ export const trendTree: FakeTree = Object.freeze({
   }),
   hostEnvironment: HOST_ENVIRONMENT,
 });
+
+// ─── foldersTree (S16c, US-2.4, NFR-6) ─────────────────────────────────────
+// Every value invented (plan §5.1); nothing copied, quoted or paraphrased
+// from the reference tree. Both sessions here carry NO `spaceId` at all, so
+// both land in the no-project bucket — the only page that still shows a
+// folder (`showFolder = group.key === NO_PROJECT_KEY` in `app.tsx`), now
+// that the folder-grouping toggle is gone. One group only, so there is no
+// CSS/NUL selector problem to work around (plan's old `grouping.spec.ts`
+// comment on `"\u0000none"` no longer applies — there is nothing to pick
+// this group out FROM).
+
+const FOLDERS_ROOT = "C:/Users/e2e/AppData/Local/Claude-3p/local-agent-mode-sessions";
+const FOLDERS_PROFILE = `${FOLDERS_ROOT}/acct-1/profile-1`;
+
+const FOLDERS_APP_FOLDER_PATH = "C:/Users/e2e/Documents/projects/folders-app";
+const FOLDERS_NAS_FOLDER_PATH = "//nas/folders-reports";
+
+/** Hover-text expectations: the full path, never shown as visible row text. */
+export const FOLDERS_APP_FOLDER_TITLE = FOLDERS_APP_FOLDER_PATH;
+export const FOLDERS_APP_FOLDER_BASENAME = "folders-app";
+
+export const FOLDERS_APP_SESSION_ID = "fapp0001";
+export const FOLDERS_NAS_SESSION_ID = "fnas0001";
+
+// fapp0001: a local folder, and TWO result lines at different timestamps —
+// one in March, one in April — so that a custom range bounded to March
+// excludes the April request (`isPartial`, same mechanism as
+// `date-range.spec.ts`'s `DATE_RANGE_PARTIAL_SESSION_ID`), without touching
+// `excludedRequests`' actual meaning (date-range exclusion, not an aborted
+// lifecycle — LEARNINGS: these are two different things that happen to
+// share one UI badge).
+export const FOLDERS_MARCH_FROM = "2026-03-01";
+export const FOLDERS_MARCH_TO = "2026-03-31";
+const FOLDERS_APP_AUDIT = [
+  '{"type":"system","subtype":"init","model":"claude-sonnet-5"}',
+  '{"type":"command_lifecycle","state":"queued"}',
+  '{"type":"command_lifecycle","state":"started"}',
+  '{"type":"result","timestamp":"2026-03-15T09:00:00.000Z","total_cost_usd":12.0,"duration_ms":5000,"duration_api_ms":4500,"num_turns":1,"is_error":false,"session_id":"fapp0001-full-uuid"}',
+  '{"type":"command_lifecycle","state":"completed"}',
+  '{"type":"command_lifecycle","state":"queued"}',
+  '{"type":"command_lifecycle","state":"started"}',
+  '{"type":"result","timestamp":"2026-04-15T09:00:00.000Z","total_cost_usd":5.0,"duration_ms":5000,"duration_api_ms":4500,"num_turns":1,"is_error":false,"session_id":"fapp0001-full-uuid"}',
+  '{"type":"command_lifecycle","state":"completed"}',
+  "",
+].join("\n");
+
+// fnas0001: a network-drive folder, nothing partial.
+const FOLDERS_NAS_AUDIT = [
+  '{"type":"system","subtype":"init","model":"claude-sonnet-5"}',
+  '{"type":"command_lifecycle","state":"queued"}',
+  '{"type":"command_lifecycle","state":"started"}',
+  '{"type":"result","timestamp":"2026-05-02T09:00:00.000Z","total_cost_usd":8.0,"duration_ms":5000,"duration_api_ms":4500,"num_turns":1,"is_error":false,"session_id":"fnas0001-full-uuid"}',
+  '{"type":"command_lifecycle","state":"completed"}',
+  "",
+].join("\n");
+
+export const foldersTree: FakeTree = Object.freeze({
+  directories: Object.freeze([]),
+  files: Object.freeze({
+    // No `spaceId` field at all -> ProjectRef "none" (plan §3's
+    // `resolveProject`: `meta.spaceId === null` -> `{kind: "none"}`).
+    [`${FOLDERS_PROFILE}/local_fapp0001-manifest-uuid.json`]: JSON.stringify({
+      title: "Folders app session",
+      model: "claude-sonnet-5",
+      resolvedFolderKinds: [{ display: FOLDERS_APP_FOLDER_PATH, kind: "local" }],
+    }),
+    [`${FOLDERS_PROFILE}/local_fnas0001-manifest-uuid.json`]: JSON.stringify({
+      title: "Folders NAS session",
+      model: "claude-sonnet-5",
+      resolvedFolderKinds: [{ display: FOLDERS_NAS_FOLDER_PATH, kind: "network-drive" }],
+    }),
+    [`${FOLDERS_PROFILE}/fapp0001/audit.jsonl`]: FOLDERS_APP_AUDIT,
+    [`${FOLDERS_PROFILE}/fnas0001/audit.jsonl`]: FOLDERS_NAS_AUDIT,
+  }),
+  hostEnvironment: HOST_ENVIRONMENT,
+});

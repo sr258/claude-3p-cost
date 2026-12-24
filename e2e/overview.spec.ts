@@ -7,7 +7,15 @@
 import { expect, test } from "@playwright/test";
 import { formatCurrency } from "../src/i18n/format.js";
 import { gotoApp } from "./support/app.js";
-import { overviewTree, OVERVIEW_TOTAL_USD } from "./fixtures/trees.js";
+import {
+  GROUPING_ARCHIVED_SESSIONS,
+  GROUPING_MISSING_MANIFEST_COST_USD,
+  GROUPING_OPEN_REQUESTS,
+  GROUPING_SESSIONS_WITHOUT_MANIFEST,
+  groupingTree,
+  overviewTree,
+  OVERVIEW_TOTAL_USD,
+} from "./fixtures/trees.js";
 
 const EXPECTED_GROUP_ORDER = ["space-nebula", "space-quartz", "ghost-space-unknown", "\u0000none"];
 
@@ -90,14 +98,24 @@ test("the headline total matches the table's footer total", async ({ page }) => 
   await expect(headlineCost).toContainText(await footerCost.innerText());
 });
 
-test("the headline total follows the selected scope", async ({ page }) => {
-  await gotoApp(page, { tree: overviewTree, locale: "en" });
+// S16c: the per-row scope select is gone (the page is the scope now — see
+// `navigation.spec.ts`'s "switching to the Models tab scopes the breakdown
+// to the open project"). The gap indicators test inherited from the deleted
+// `grouping.spec.ts` (plan §7.3) lives here instead, on its own fixture
+// tree, since `overviewTree` carries no gap data of its own.
+test("the gap indicators are visible on the main view with the fixture counts", async ({
+  page,
+}) => {
+  await gotoApp(page, { tree: groupingTree, locale: "en" });
 
-  const rows = page.getByTestId("group-row");
-  const firstRow = rows.first();
-  const firstRowCost = await firstRow.getByTestId("cell-cost").innerText();
-
-  await firstRow.getByTestId("scope-select").click();
-
-  await expect(page.getByTestId("headline-cost")).toContainText(firstRowCost);
+  await expect(page.getByTestId("gap-open-requests")).toContainText(String(GROUPING_OPEN_REQUESTS));
+  await expect(page.getByTestId("gap-sessions-without-manifest")).toContainText(
+    String(GROUPING_SESSIONS_WITHOUT_MANIFEST),
+  );
+  await expect(page.getByTestId("gap-sessions-without-manifest")).toContainText(
+    GROUPING_MISSING_MANIFEST_COST_USD.toFixed(2),
+  );
+  await expect(page.getByTestId("gap-archived-sessions")).toContainText(
+    String(GROUPING_ARCHIVED_SESSIONS),
+  );
 });

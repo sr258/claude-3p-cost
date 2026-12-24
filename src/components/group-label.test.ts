@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { groupLabelText } from "./group-label.js";
+import { groupLabelText, sessionFolderParts } from "./group-label.js";
 import type { GroupLabel } from "../model/report-types.js";
+import type { FolderRef } from "../model/project-types.js";
 
 describe("groupLabelText", () => {
   it("a named project uses its name", () => {
@@ -53,14 +54,20 @@ describe("groupLabelText", () => {
     };
     const result = groupLabelText(label);
     expect(result.text).toBe("invoices, reports");
-    expect(result.title).toBe("C:/Users/me/Documents/invoices, C:/Users/me/Documents/reports");
+    // The full paths live on the PARTS (asserted below and in
+    // "a folder set shows basenames and keeps the full path in the title");
+    // S16c removed the joined copy, which had no reader.
+    expect(result.parts.map((p) => p.title)).toEqual([
+      "C:/Users/me/Documents/invoices",
+      "C:/Users/me/Documents/reports",
+    ]);
   });
 
   it("a folder ref of kind none uses the translated no-folder label", () => {
     const label: GroupLabel = { kind: "folder", folder: { kind: "none" } };
     const result = groupLabelText(label);
     expect(result.text.length).toBeGreaterThan(0);
-    expect(result.title).toBeUndefined();
+    expect(result.parts.every((p) => p.title === undefined)).toBe(true);
   });
 
   it("a network-drive folder part is marked and a local one is not", () => {
@@ -116,6 +123,30 @@ describe("groupLabelText", () => {
     };
     const result = groupLabelText(label);
     expect(result.text).toBe("invoices, reports");
-    expect(result.title).toBe("C:/Users/me/Documents/invoices, C:/Users/me/Documents/reports");
+    // The full paths live on the PARTS (asserted below and in
+    // "a folder set shows basenames and keeps the full path in the title");
+    // S16c removed the joined copy, which had no reader.
+    expect(result.parts.map((p) => p.title)).toEqual([
+      "C:/Users/me/Documents/invoices",
+      "C:/Users/me/Documents/reports",
+    ]);
+  });
+});
+
+describe("sessionFolderParts (S16c §4.6)", () => {
+  it("returns no parts for a session with no folder", () => {
+    const folder: FolderRef = { kind: "none" };
+    expect(sessionFolderParts(folder)).toEqual([]);
+  });
+
+  it("exposes the full path as a title and the basename as text", () => {
+    const folder: FolderRef = {
+      kind: "folders",
+      key: "k",
+      folders: [{ display: "notes", path: "C:/Users/me/Documents/notes", kind: "local" }],
+    };
+    expect(sessionFolderParts(folder)).toEqual([
+      { text: "notes", title: "C:/Users/me/Documents/notes", isNetworkDrive: false },
+    ]);
   });
 });

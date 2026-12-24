@@ -18,10 +18,12 @@ async function gotoOverview(page: Page): Promise<void> {
   await page.getByTestId("overview-table").waitFor();
 }
 
-async function expandNebula(page: Page) {
+// S16c: a project row opens its own page instead of expanding in place, and
+// the nav bar is reduced to "Costs" (`nav-report`, opens the start page) and
+// "Prices" (`nav-prices`).
+async function openNebula(page: Page) {
   const groupRow = page.locator('[data-testid="group-row"][data-group-key="space-nebula"]');
-  await groupRow.getByTestId("group-disclosure").click();
-  return groupRow;
+  await groupRow.getByTestId("group-open").click();
 }
 
 test("enters an own price, then shows both figures and a signed deviation", async ({ page }) => {
@@ -35,7 +37,7 @@ test("enters an own price, then shows both figures and a signed deviation", asyn
   await input.press("Enter");
   await expect(input).toHaveAttribute("data-edited", "true");
 
-  await page.getByTestId("nav-overview").click();
+  await page.getByTestId("nav-report").click();
   await page.getByTestId("overview-table").waitFor();
 
   // The dual column is now present, and the own-price cell is marked as
@@ -49,11 +51,10 @@ test("enters an own price, then shows both figures and a signed deviation", asyn
   await expect(page.getByTestId("recompute-deviation")).toBeVisible();
 
   // The session detail's transparency panel also shows a calculation.
-  await expandNebula(page);
-  const panel = page.locator("#session-panel-space-nebula");
-  const sessionRow = panel.getByTestId("session-row").first();
-  await sessionRow.getByTestId("session-disclosure").click();
-  const detail = panel.getByTestId("session-detail");
+  await openNebula(page);
+  const sessionRow = page.getByTestId("session-row").first();
+  await sessionRow.getByTestId("session-open").click();
+  const detail = page.getByTestId("session-detail");
   await expect(detail.getByTestId("recompute-table")).toBeVisible();
   await expect(detail.getByTestId("recompute-session-deviation")).toBeVisible();
 });
@@ -77,7 +78,7 @@ test("clears a price, then reports the exclusion in the overview", async ({ page
   await outputInput.press("Enter");
   await expect(outputInput).toHaveValue("");
 
-  await page.getByTestId("nav-overview").click();
+  await page.getByTestId("nav-report").click();
   await page.getByTestId("overview-table").waitFor();
 
   // The exclusion is reported in the tfoot row and in the prose note.

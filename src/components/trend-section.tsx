@@ -1,14 +1,17 @@
 /**
  * US-5.2's trend section (S14 plan §1, §2 Q1-Q3, §4.3). Tables only — the
  * chart is S18's job (roadmap: "the data shape must be right before
- * anything is drawn on it"). Props only, no signal reads — the
- * `GroupingToggle` / `ModelPanel` contract.
+ * anything is drawn on it"). Props only, no signal reads — the `ModelPanel`
+ * contract.
  *
- * S16a §5.5: lives on its own page (`page === "trend"`), always rendered
- * when there is a series — a page cannot be closed, so the disclosure
- * (`open`/`onToggleOpen`) is gone, along with `onResetScope`: the scope
- * reset control moved to the context bar's `ScopeSelect`. What stays is the
- * scope *label* — the page states what it is showing.
+ * S16a §5.5 removed the disclosure (`open`/`onToggleOpen`) and
+ * `onResetScope`: the section is always rendered when there is a series,
+ * and what stays is the scope *label*. S16c made it a section of the start
+ * and project pages rather than a page of its own (there is no Trend page
+ * and no scope control any more — the page IS the scope), so it carries its
+ * own visible `<h2>`, which is also its accessible name: a `<section>`
+ * without one is not a landmark, and the page's `<h1>` names the page, not
+ * this block.
  *
  * Rows render newest first (Q6) by reversing `series.points` for display;
  * `series` itself is never mutated, and `TrendSeries.points` stays ascending
@@ -87,6 +90,13 @@ function TrendRow(props: { readonly point: TrendPoint; readonly granularity: Gra
   );
 }
 
+/**
+ * One instance renders at a time (one report page, one trend block), so a
+ * constant id needs no prefix prop — mirrors `SessionDetail`'s tools
+ * heading id.
+ */
+const TREND_HEADING_ID = "trend-section-heading";
+
 export function TrendSection(props: TrendSectionProps) {
   const { series, granularity, scope, onGranularity } = props;
   const scopeText = scope.kind === "all" ? t("trend.scopeAll") : scope.label;
@@ -94,7 +104,10 @@ export function TrendSection(props: TrendSectionProps) {
   const displayPoints = [...series.points].reverse();
 
   return (
-    <section class="trend-section" data-testid="trend-section">
+    <section class="trend-section" data-testid="trend-section" aria-labelledby={TREND_HEADING_ID}>
+      <h2 class="trend-section__heading" id={TREND_HEADING_ID} data-testid="trend-heading">
+        {t("trend.heading")}
+      </h2>
       <div class="trend-section__controls">
         <div
           class="trend-granularity"

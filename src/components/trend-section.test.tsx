@@ -1,6 +1,7 @@
 import { render, screen, within } from "@testing-library/preact";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { formatCurrency, formatDate, formatPercent } from "../i18n/format.js";
+import { translate } from "../i18n/translate.js";
 import { locale } from "../state/app-state.js";
 import type { TrendPoint, TrendSeries } from "../model/trend.js";
 import { TrendSection } from "./trend-section.js";
@@ -209,15 +210,33 @@ describe("TrendSection", () => {
     expect(upText).not.toBe(formatPercent("en", 0.5));
   });
 
-  // S16a §7.1: the trend is a PAGE now (`page === "trend"`) — a page cannot
-  // be closed, so the collapsed state and its disclosure are gone entirely
+  // S16a §7.1: the collapsed state and its disclosure are gone entirely
   // (re-homing table: "the property ceases to exist with the control;
-  // recorded here as a deliberate removal, not an oversight").
+  // recorded here as a deliberate removal, not an oversight"), and so is
+  // `onResetScope` — S16c removed the scope control outright, because the
+  // open page IS the scope (`app.tsx` passes `{kind:"all"}` on the start
+  // page and `{kind:"group"}` on a project page). What TrendSection keeps
+  // is the scope LABEL.
+  // S16c: the Trend page is gone, so the page's `<h1>` no longer names this
+  // block. The section carries its own visible `<h2>`, which is also its
+  // accessible name — without it the `<section>` is not a landmark at all,
+  // so BOTH queries below fail. Queried by role with the name taken from
+  // the catalogue, in both locales (never a quoted English string).
+  it.each(["de", "en"] as const)("is named by a visible heading in %s", (loc) => {
+    locale.value = loc;
+    render(
+      <TrendSection
+        series={series([])}
+        granularity="day"
+        scope={{ kind: "all" }}
+        onGranularity={() => {}}
+      />,
+    );
+    const name = translate(loc, "trend.heading");
+    expect(screen.getByRole("heading", { level: 2, name })).toBeTruthy();
+    expect(screen.getByRole("region", { name })).toBeTruthy();
+  });
 
-  // S16a §7.1: the scope-reset control moved to the context bar's
-  // `ScopeSelect` (re-homed to scope-select.test.tsx's "calls onChange with
-  // null when the all-scope option is chosen"). What TrendSection keeps is
-  // the scope LABEL.
   it("renders the scope label for a group scope", () => {
     render(
       <TrendSection

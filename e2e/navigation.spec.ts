@@ -1,9 +1,13 @@
 /**
- * S16a's navigation shell (plan §7.2, US-2.2/US-2.3/US-2.4/US-5.1/US-5.2,
- * NFR-11). Every assertion is on `data-testid`, an attribute, or a value
- * derived from the catalogue — never a quoted English string (LEARNINGS:
- * the translated-text trap in its easiest disguise). No new date assertions
- * (LEARNINGS: `localZoneOffset` in an e2e test means the CI machine's zone).
+ * S16c's navigation shell (plan §7.2, US-2.1/US-2.2/US-2.3/US-2.4/US-5.1/
+ * US-5.2, NFR-11). `page` is now a location (start/project/session/prices),
+ * not a tab strip over one report — a project/session row opens its own
+ * page instead of expanding, and the model breakdown is a tab on the start
+ * and project pages, not a fourth nav item. Every assertion is on
+ * `data-testid`, an attribute, or a value derived from the catalogue —
+ * never a quoted English string (LEARNINGS: the translated-text trap in
+ * its easiest disguise). No new date assertions (LEARNINGS: `localZoneOffset`
+ * in an e2e test means the CI machine's zone).
  */
 import { expect, test } from "@playwright/test";
 import { gotoApp } from "./support/app.js";
@@ -11,76 +15,154 @@ import { overviewTree } from "./fixtures/trees.js";
 
 const NEBULA_KEY = "space-nebula";
 
-test("expansion and sort survive a round trip through every page", async ({ page }) => {
+test("start to project to session and back twice returns to the start page", async ({ page }) => {
   await gotoApp(page, { tree: overviewTree, locale: "en" });
 
   const nebulaRow = page.locator(`[data-testid="group-row"][data-group-key="${NEBULA_KEY}"]`);
-  await nebulaRow.getByTestId("group-disclosure").click();
-  await expect(page.getByTestId("session-table")).toHaveCount(1);
+  await nebulaRow.getByTestId("group-open").click();
+  await expect(page.getByTestId("report-tabs")).toBeVisible();
+
+  await page.getByTestId("session-open").first().click();
+  await expect(page.getByTestId("back-link")).toBeVisible();
+
+  await page.getByTestId("back-link").click();
+  await expect(page.getByTestId("report-tabs")).toBeVisible();
+
+  await page.getByTestId("back-link").click();
+  await expect(page.getByTestId("group-row")).toHaveCount(4);
+});
+
+// Nebula's fixture session falls on 2026-01-01 (`trees.ts`'s `NEBULA_AUDIT`);
+// a preset like "thisMonth" is relative to the real clock the CI runner
+// happens to have, so a custom range pinned to that fixture date is what
+// keeps the project visible regardless of when the suite runs (LEARNINGS:
+// `localZoneOffset`/a relative preset in an e2e test means the CI machine's
+// clock, not the fixture).
+async function applyJanuaryCustomRange(page: import("@playwright/test").Page): Promise<void> {
+  await page.locator('[data-testid="range-preset"][data-preset="custom"]').click();
+  await page.getByTestId("range-from").fill("2026-01-01");
+  await page.getByTestId("range-to").fill("2026-01-31");
+  await page.getByTestId("range-to").press("Tab");
+}
+
+test("the active period survives every step of that round trip", async ({ page }) => {
+  await gotoApp(page, { tree: overviewTree, locale: "en" });
+
+  await applyJanuaryCustomRange(page);
+  await expect(page.locator('[data-testid="range-preset"][data-preset="custom"]')).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+
+  const nebulaRow = page.locator(`[data-testid="group-row"][data-group-key="${NEBULA_KEY}"]`);
+  await nebulaRow.getByTestId("group-open").click();
+  await expect(page.locator('[data-testid="range-preset"][data-preset="custom"]')).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+
+  await page.getByTestId("back-link").click();
+  await expect(page.locator('[data-testid="range-preset"][data-preset="custom"]')).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+});
+
+test("the session sort order survives a trip to a session page and back", async ({ page }) => {
+  await gotoApp(page, { tree: overviewTree, locale: "en" });
+
+  const nebulaRow = page.locator(`[data-testid="group-row"][data-group-key="${NEBULA_KEY}"]`);
+  await nebulaRow.getByTestId("group-open").click();
 
   await page.getByTestId("sort-title").first().click();
   const titleHeader = page.getByTestId("sort-title").first().locator("xpath=ancestor::th[1]");
   await expect(titleHeader).toHaveAttribute("aria-sort", "ascending");
 
-  for (const key of ["nav-models", "nav-trend", "nav-prices", "nav-overview"]) {
-    await page.getByTestId(key).click();
-  }
+  await page.getByTestId("session-open").first().click();
+  await page.getByTestId("back-link").click();
 
-  await expect(nebulaRow.getByTestId("group-disclosure")).toHaveAttribute("aria-expanded", "true");
-  await expect(page.getByTestId("session-table")).toHaveCount(1);
   await expect(titleHeader).toHaveAttribute("aria-sort", "ascending");
 });
 
-test("the active page carries aria-current", async ({ page }) => {
-  await gotoApp(page, { tree: overviewTree, locale: "en" });
-
-  await expect(page.getByTestId("nav-overview")).toHaveAttribute("aria-current", "page");
-  await expect(page.getByTestId("nav-models")).not.toHaveAttribute("aria-current", "page");
-
-  await page.getByTestId("nav-models").click();
-
-  await expect(page.getByTestId("nav-models")).toHaveAttribute("aria-current", "page");
-  await expect(page.getByTestId("nav-overview")).not.toHaveAttribute("aria-current", "page");
-});
-
-test("the nav is reachable and operable from the keyboard", async ({ page }) => {
-  await gotoApp(page, { tree: overviewTree, locale: "en" });
-
-  const trendButton = page.getByTestId("nav-trend");
-  await trendButton.focus();
-  await expect(trendButton).toBeFocused();
-  await page.keyboard.press("Enter");
-
-  await expect(trendButton).toHaveAttribute("aria-current", "page");
-  await expect(page.getByTestId("page-heading")).toBeVisible();
-});
-
-test("a scope chosen on the overview is shown on the models page", async ({ page }) => {
+test("focus lands on the new page's heading at each step", async ({ page }) => {
   await gotoApp(page, { tree: overviewTree, locale: "en" });
 
   const nebulaRow = page.locator(`[data-testid="group-row"][data-group-key="${NEBULA_KEY}"]`);
-  await nebulaRow.getByTestId("scope-select").click();
-  await expect(nebulaRow.getByTestId("scope-select")).toHaveAttribute("aria-pressed", "true");
+  await nebulaRow.getByTestId("group-open").click();
+  await expect(page.getByTestId("page-heading")).toBeFocused();
 
-  await page.getByTestId("nav-models").click();
+  await page.getByTestId("session-open").first().click();
+  await expect(page.getByTestId("page-heading")).toBeFocused();
 
-  await expect(page.getByTestId("model-panel")).toHaveAttribute("data-scope", "group");
-  await expect(page.getByTestId("context-scope-select").locator("select")).toHaveValue(NEBULA_KEY);
+  await page.getByTestId("back-link").click();
+  await expect(page.getByTestId("page-heading")).toBeFocused();
 });
 
-test("a scope chosen on the models page selects the overview row", async ({ page }) => {
+test("switching to the Models tab scopes the breakdown to the open project", async ({ page }) => {
   await gotoApp(page, { tree: overviewTree, locale: "en" });
-  await page.getByTestId("nav-models").click();
-
-  await page
-    .getByTestId("context-scope-select")
-    .locator("select")
-    .selectOption({ value: NEBULA_KEY });
-  await expect(page.getByTestId("model-panel")).toHaveAttribute("data-scope", "group");
-
-  await page.getByTestId("nav-overview").click();
 
   const nebulaRow = page.locator(`[data-testid="group-row"][data-group-key="${NEBULA_KEY}"]`);
-  await expect(nebulaRow.getByTestId("scope-select")).toHaveAttribute("aria-pressed", "true");
-  await expect(nebulaRow).toHaveAttribute("data-selected", "true");
+  await nebulaRow.getByTestId("group-open").click();
+
+  await page.getByTestId("tab-models").click();
+  await expect(page.getByTestId("model-panel")).toHaveAttribute("data-scope", "group");
+});
+
+test("the tab returns to the list when another project is opened", async ({ page }) => {
+  await gotoApp(page, { tree: overviewTree, locale: "en" });
+
+  const nebulaRow = page.locator(`[data-testid="group-row"][data-group-key="${NEBULA_KEY}"]`);
+  await nebulaRow.getByTestId("group-open").click();
+  await page.getByTestId("tab-models").click();
+  await expect(page.getByTestId("tab-models")).toHaveAttribute("aria-selected", "true");
+
+  await page.getByTestId("back-link").click();
+  await nebulaRow.getByTestId("group-open").click();
+
+  await expect(page.getByTestId("tab-list")).toHaveAttribute("aria-selected", "true");
+});
+
+test("a language switch keeps the open project page, the selected tab and the period", async ({
+  page,
+}) => {
+  await gotoApp(page, { tree: overviewTree, locale: "en" });
+
+  await applyJanuaryCustomRange(page);
+  const nebulaRow = page.locator(`[data-testid="group-row"][data-group-key="${NEBULA_KEY}"]`);
+  await nebulaRow.getByTestId("group-open").click();
+  await page.getByTestId("tab-models").click();
+
+  // Positional, not by accessible name: the German button is always first in
+  // DOM order regardless of the active locale (never click by translated
+  // text — the trap ROADMAP.md names for this session).
+  await page.getByTestId("language-switcher").locator("button").first().click();
+
+  await expect(page.getByTestId("model-panel")).toHaveAttribute("data-scope", "group");
+  await expect(page.getByTestId("tab-models")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator('[data-testid="range-preset"][data-preset="custom"]')).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+});
+
+test("an empty period on a project page shows the message, and restoring the period shows the project again", async ({
+  page,
+}) => {
+  await gotoApp(page, { tree: overviewTree, locale: "en" });
+
+  const nebulaRow = page.locator(`[data-testid="group-row"][data-group-key="${NEBULA_KEY}"]`);
+  await nebulaRow.getByTestId("group-open").click();
+
+  await page.locator('[data-testid="range-preset"][data-preset="custom"]').click();
+  await page.getByTestId("range-from").fill("1999-01-01");
+  await page.getByTestId("range-to").fill("1999-01-31");
+  await page.getByTestId("range-to").press("Tab");
+
+  await expect(page.getByTestId("page-missing")).toBeVisible();
+  await expect(page.getByTestId("report-tabs")).toHaveCount(0);
+
+  await page.locator('[data-testid="range-preset"][data-preset="all"]').click();
+
+  await expect(page.getByTestId("page-missing")).toHaveCount(0);
+  await expect(page.getByTestId("report-tabs")).toBeVisible();
 });

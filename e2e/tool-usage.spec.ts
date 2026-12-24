@@ -15,20 +15,27 @@ import {
   costDriversTree,
 } from "./fixtures/trees.js";
 
-async function expandCostDriversSession(page: import("@playwright/test").Page, sessionId: string) {
+// S16c: a project row opens its own page instead of expanding, and a
+// session row opens its own page in turn (where `SessionDetail` lives
+// unchanged, CLAUDE.md's "unchanged on purpose" list). Returns nothing:
+// the session row belongs to the project page and no longer exists on the
+// session page this leaves open — every caller locates the detail itself.
+async function openCostDriversSession(
+  page: import("@playwright/test").Page,
+  sessionId: string,
+): Promise<void> {
   const groupRow = page.locator(
     `[data-testid="group-row"][data-group-key="${COST_DRIVERS_SPACE_ID}"]`,
   );
-  await groupRow.getByTestId("group-disclosure").click();
+  await groupRow.getByTestId("group-open").click();
 
   const sessionRow = page.locator(`[data-testid="session-row"][data-session-id="${sessionId}"]`);
-  await sessionRow.getByTestId("session-disclosure").click();
-  return sessionRow;
+  await sessionRow.getByTestId("session-open").click();
 }
 
 test("the session detail lists tool chips in ranked order", async ({ page }) => {
   await gotoApp(page, { tree: costDriversTree, locale: "en" });
-  await expandCostDriversSession(page, COST_DRIVERS_SESSION_ID);
+  await openCostDriversSession(page, COST_DRIVERS_SESSION_ID);
 
   const detail = page.locator(
     `[data-testid="session-detail"][data-session-id="${COST_DRIVERS_SESSION_ID}"]`,
@@ -43,7 +50,7 @@ test("the session detail lists tool chips in ranked order", async ({ page }) => 
 
 test("the tool-usage note comes from the catalogue in both locales", async ({ page }) => {
   await gotoApp(page, { tree: costDriversTree, locale: "de" });
-  await expandCostDriversSession(page, COST_DRIVERS_SESSION_ID);
+  await openCostDriversSession(page, COST_DRIVERS_SESSION_ID);
 
   const detailDe = page.locator(
     `[data-testid="session-detail"][data-session-id="${COST_DRIVERS_SESSION_ID}"]`,
@@ -53,7 +60,7 @@ test("the tool-usage note comes from the catalogue in both locales", async ({ pa
   );
 
   await gotoApp(page, { tree: costDriversTree, locale: "en" });
-  await expandCostDriversSession(page, COST_DRIVERS_SESSION_ID);
+  await openCostDriversSession(page, COST_DRIVERS_SESSION_ID);
 
   const detailEn = page.locator(
     `[data-testid="session-detail"][data-session-id="${COST_DRIVERS_SESSION_ID}"]`,
@@ -65,7 +72,7 @@ test("the tool-usage note comes from the catalogue in both locales", async ({ pa
 
 test("a session with no tool calls shows the empty state", async ({ page }) => {
   await gotoApp(page, { tree: costDriversTree, locale: "en" });
-  await expandCostDriversSession(page, COST_DRIVERS_QUIET_SESSION_ID);
+  await openCostDriversSession(page, COST_DRIVERS_QUIET_SESSION_ID);
 
   const detail = page.locator(
     `[data-testid="session-detail"][data-session-id="${COST_DRIVERS_QUIET_SESSION_ID}"]`,

@@ -1,8 +1,9 @@
 /**
  * US-5.1's quick-choice / custom range control (S13 plan §4.6, §2 Q5). A
- * `role="radiogroup"` of five keyboard-operable `role="radio"` chips, reusing
- * `GroupingToggle`'s pattern and CSS so this session invents no second
- * idiom. Props only, no signal reads — the `GroupingToggle` contract.
+ * `role="radiogroup"` of five keyboard-operable `role="radio"` chips. The
+ * pattern and CSS were taken from the since-deleted `GroupingToggle` (S16c
+ * removed grouping entirely); `TrendSection`'s granularity switch is the
+ * other instance of the same idiom. Props only, no signal reads.
  */
 import { t } from "../i18n/index.js";
 import type { RangePresetId } from "../model/date-range.js";

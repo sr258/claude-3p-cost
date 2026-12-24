@@ -220,15 +220,23 @@ claude-3p-cost/                        # repository root
 8. **Failures are collected, not thrown.** A bad file or line is recorded in a
    problem list and surfaced to the user; it never aborts a scan (NFR-3).
 9. **Navigation is a signal, pages are components.** The active page lives in
-   `state/app-state.ts` as `page` (`Page = "overview" | "models" | "trend" |
-   "prices"`, S16a) and is not persisted — persistence of preferences belongs
-   to the settings screen (S21), like `grouping`, the date range and
-   `trendGranularity` before it. `runScan()` never touches it. A page change
-   resets nothing: expansion, session expansion, sort, scope, grouping and
-   range are all signals that survive both a navigation and a rescan. The
-   model breakdown and the trend are pages, not panels docked to the overview
-   (S16a supersedes S10's "beside the table" placement), and the scope they
-   follow is set from a context bar visible on every report page.
+   `state/app-state.ts` as `page`, a location union (S16c): `{kind: "start"}`,
+   `{kind: "project", projectKey}`, `{kind: "session", sessionId,
+   projectKey}` (the project it was opened from) or `{kind: "prices"}` (until
+   S16d). The page *is* the scope — there is no separate grouping, expansion
+   or scope state at all. `reportTab` is one signal, reset by `openStart()`/
+   `openProject()`, including the pages' own back links. It is not
+   persisted — persistence of preferences belongs to the settings screen
+   (S21), like the date range, the sort order and `trendGranularity` before
+   it. `runScan()` never touches any of it, and a page change resets nothing:
+   the period, the sort order, `trendGranularity` and `reportTab` all survive
+   both a navigation and a rescan. An open page whose subject (project or
+   session) the current report no longer contains shows a named missing
+   state with no figures — never a zero — and an empty bounded period (a
+   report with no cost for the chosen range) is a state of its own, distinct
+   from the US-1.1 empty state. The model breakdown and the session list are
+   tabs on the project page (`ReportTabs`, APG tablist pattern), not panels
+   docked to the overview.
 
 ### Visual system
 
@@ -236,9 +244,14 @@ S16b's D1/D7/D8/D11 pass (`src/styles/index.css`). Each claim below has a
 named test in `docs/plans/S16b-visual-system.md` §7 (LEARNINGS: a new
 architecture rule is a claim that needs a test).
 
-- **`.c3p-btn` plus its variants (`--quiet`, `--primary`, `--disclosure`) is
+- **`.c3p-btn` plus its variants (`--quiet`, `--primary`, `--row`) is
   the only button styling.** A component styles a button by choosing a
-  variant, never by adding a rule of its own.
+  variant, never by adding a rule of its own. `--row` (S16c, replacing
+  `--disclosure`) is the row-wide open button: an unpositioned button whose
+  `::after` pseudo-element carries both the `inset: 0` hit area and the
+  focus ring, resolved against a `position: relative` `<tr>` — the button
+  itself must stay unpositioned for that `inset: 0` to resolve against the
+  row rather than the button's own box.
 - **`:focus-visible` is global.** `:where(button, select, input,
   [tabindex]):focus-visible` covers every interactive control; no control
   opts out.
@@ -247,7 +260,11 @@ architecture rule is a claim that needs a test).
   empty-state search-location titles are a deliberate, documented exception
   to the D4 accessibility pass, because a hidden copy would put the path
   into `textContent`, exactly the surface an export or clipboard copy reads,
-  violating NFR-6). `--c3p-content-max` is the single width authority for
+  violating NFR-6; S16c extends the same exception to the session row's
+  folder display, `.session-table__folder`, for the identical reason — and
+  a descendant's `title` does not enter its ancestor button's accessible
+  name, so the row-open button stays correctly named from its visible text
+  alone). `--c3p-content-max` is the single width authority for
   `.app-bar`, `.app-nav`, `.status-bar` and `.page` — never a second
   hardcoded `max-width`.
 
@@ -298,16 +315,32 @@ The full picture is in `MAP.md` §4. The things that will bite you:
   `"duplicate-session-key"` problem makes each one visible.
 - **`Report` is one frozen object, built eagerly, carrying both groupings.**
   `src/model/report.ts`, S5. `projectGroups` and `folderGroups` are both always
-  populated, so S10's toggle rebuilds nothing. Every `GroupRow` and `SessionRow`
-  carries its own `ModelBreakdown`, which is what makes US-2.3's scoped
-  breakdown free. `ModelBreakdown.costMicroUsd` is the sum over `modelUsage`
-  and is **not** the authoritative total — that is `CostTotals.costMicroUsd`,
-  from `total_cost_usd`; shares are computed against the former so they sum to
-  100%. Day and month buckets use a `ZoneOffsetResolver` injected by the caller
-  (defaulting to UTC), because the model layer has no clock. `FolderRef` mirrors
-  `ProjectRef`: one bucket per folder **set**, keyed on normalised full paths in
-  manifest order, displayed as basenames. `ConnectedFolder.path` is sensitive
-  and S19 must strip it from exports.
+  populated, but **`folderGroups` is no longer read by the UI** (S16c; the
+  folder-grouping toggle is gone, and the last reader goes away entirely in
+  S16f) — `recomputeReport` no longer keys folder groups into `byGroupKey`
+  either, which removes a real collision: `projectKey({kind:"none"})` and
+  `NO_FOLDER_KEY` were the identical string `"\u0000none"`, so a folder-group
+  recomputation used to silently overwrite the no-project entry. Every
+  `GroupRow` and `SessionRow` carries its own `ModelBreakdown`, which is what
+  makes US-2.3's scoped breakdown free. `ModelBreakdown.costMicroUsd` is the
+  sum over `modelUsage` and is **not** the authoritative total — that is
+  `CostTotals.costMicroUsd`, from `total_cost_usd`; shares are computed
+  against the former so they sum to 100%. Day and month buckets use a
+  `ZoneOffsetResolver` injected by the caller (defaulting to UTC), because the
+  model layer has no clock. `FolderRef` mirrors `ProjectRef`: one bucket per
+  folder **set**, keyed on normalised full paths in manifest order, displayed
+  as basenames. `ConnectedFolder.path` is sensitive and S19 must strip it from
+  exports.
+- **`SessionRow.sessionId` is not unique across the report.** Merged roots,
+  accounts and profiles can produce two session rows with the same id,
+  so anything keyed on a session id must go through `findSession()`
+  (`src/model/report.ts`, S16c), whose three-way result —
+  `{kind:"one",session}` / `{kind:"none"}` / `{kind:"ambiguous",count}` —
+  forces the caller to handle the collision rather than silently picking
+  one row. `recomputeReport().bySessionId` is keyed on the same id and does
+  NOT: it silently keeps the last of two rows sharing one, so a figure read
+  out of that map for an ambiguous id belongs to whichever row happened to
+  come last. Resolve the id through `findSession` first.
 - **One `FileSystem` interface, two implementations, one path boundary.**
   `src/services/filesystem.ts`, S6. `createFileSystem()` is the only place that
   chooses, and it chooses the dev implementation only under
@@ -347,7 +380,7 @@ structural traps above (truncated session IDs, missing `result` lines, mixed
 encodings, an unknown `spaceId`, a malformed line, model variant suffixes).
 
 **End-to-end tests (Playwright)** cover the main paths: start → project
-overview, expand project → expand session, date range, price entry → both cost
+overview, project page → session page, date range, price entry → both cost
 figures, budget → warning state, CSV and JSON export, language switch. They run
 headless on Linux CI against the Vite build with a fixture-backed fake
 filesystem — not against `reference-material/`, which is not in Git. Assert on

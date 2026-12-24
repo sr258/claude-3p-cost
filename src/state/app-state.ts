@@ -10,6 +10,15 @@
  * cycle — neither depends on this file — and it is the only way to keep a
  * single, tested definition of the OS-locale rule. Duplicating that rule here
  * would leave the shipped copy untested and free to drift from NFR-7.
+ *
+ * S16c (plan §3.1, CLAUDE.md rule 9): `page` is now a LOCATION, not a tab
+ * strip over one report — start, a project (with its key), a session (with
+ * its id and the project it was opened from), or the price page. There is no
+ * grouping, expansion or per-row scope state at all: the page IS the scope.
+ * `reportTab` is the one tab signal left (list vs models), reset by
+ * `openStart`/`openProject` including the back links. The period, the sort
+ * order and the trend granularity survive both navigation and a rescan;
+ * `runScan()` still touches none of them.
  */
 import { computed, effect, signal } from "@preact/signals";
 import { detectLocale } from "../i18n/detect.js";
@@ -190,9 +199,10 @@ function invalidateFileSystemCache(): void {
 }
 
 /**
- * Never touches `rangePreset` / `customFromDay` / `customToDay` — that is
- * what makes the active period survive a rescan, the same property
- * expansion, sort, scope and panel visibility already have (S13 plan §4.7).
+ * Never touches `page`, `reportTab`, `rangePreset` / `customFromDay` /
+ * `customToDay` / `sessionSortField` / `sessionSortDirection` /
+ * `trendGranularity` — that is what makes the active location, tab, period,
+ * sort and trend granularity survive a rescan (S16c plan §3.1).
  */
 export async function runScan(): Promise<void> {
   scanState.value = "scanning";
@@ -243,140 +253,6 @@ export function removeManualRoot(path: string): void {
   void runScan();
 }
 
-/**
- * US-2.4's project/folder toggle (S10 plan §2 Q6, §6.8). A signal only —
- * nothing is written to `localStorage`. Persistence belongs to the settings
- * screen (S15+/S21); a second ad-hoc `localStorage` key now would be a
- * migration later. The signal itself survives a rescan (see below).
- */
-export type Grouping = "project" | "folder";
-
-export const grouping = signal<Grouping>("project");
-
-export function setGrouping(next: Grouping): void {
-  grouping.value = next;
-}
-
-/**
- * US-2.2 drill-down state (S9 plan §2 Q9, §6.5), extended in S10 (plan §2 Q8)
- * to track expansion PER GROUPING. Kept outside `report`, and `runScan()`
- * below never touches any of the signals here — that is what makes
- * expansion, scope and sort survive a rescan, and it is the property S20
- * will lean on for "UI state preserved across an update". `GroupRow.key` is
- * stable across rebuilds (`projectKey`/`folderKey`), so stale keys for groups
- * that no longer exist are harmless and are deliberately NOT pruned: pruning
- * would collapse a group that reappears on a later scan.
- *
- * `projectKey({ kind: "none" })` and `NO_FOLDER_KEY` are both `"\u0000none"`
- * (plan §0.2 item 2), so a single flat set would couple "no project" with
- * "no folder" expansion/selection. Keys are therefore prefixed
- * `` `${grouping}:${GroupRow.key}` `` — plain ASCII with a colon; no new
- * `U+0000` is introduced anywhere in this session (LEARNINGS).
- */
-export const expandedGroups = signal<ReadonlySet<string>>(new Set());
-
-function prefixedKey(g: Grouping, groupKey: string): string {
-  return `${g}:${groupKey}`;
-}
-
-export function toggleGroup(g: Grouping, groupKey: string): void {
-  const key = prefixedKey(g, groupKey);
-  const next = new Set(expandedGroups.value);
-  if (next.has(key)) {
-    next.delete(key);
-  } else {
-    next.add(key);
-  }
-  expandedGroups.value = next;
-}
-
-/** The raw (unprefixed) keys expanded under this grouping. */
-export function expandedKeysFor(g: Grouping): ReadonlySet<string> {
-  const prefix = `${g}:`;
-  const result = new Set<string>();
-  for (const key of expandedGroups.value) {
-    if (key.startsWith(prefix)) {
-      result.add(key.slice(prefix.length));
-    }
-  }
-  return result;
-}
-
-/**
- * US-2.3's per-row scope selection (plan §2 Q12), tracked per grouping for
- * the same reason expansion is: both groupings' empty buckets share one key
- * string. `null` is the global scope. Never pruned on a rescan — the panel
- * derives its scope through `findGroup`, which falls back silently to the
- * global scope when the stored key names a group that vanished.
- */
-export const selectedGroups = signal<Readonly<Record<Grouping, string | null>>>({
-  project: null,
-  folder: null,
-});
-
-export function selectedGroupKey(g: Grouping): string | null {
-  return selectedGroups.value[g];
-}
-
-/** The same key again -> null (deselect back to the global scope). */
-export function toggleGroupScope(g: Grouping, groupKey: string): void {
-  const current = selectedGroups.value[g];
-  selectedGroups.value = {
-    ...selectedGroups.value,
-    [g]: current === groupKey ? null : groupKey,
-  };
-}
-
-export function clearGroupScope(g: Grouping): void {
-  selectedGroups.value = { ...selectedGroups.value, [g]: null };
-}
-
-/**
- * S16a §5.1: absolute scope assignment for the context bar's select — as
- * opposed to `toggleGroupScope`'s same-key-toggles-off behaviour, which the
- * overview row control keeps. Both write the same `selectedGroups` signal,
- * so a scope set through either affordance is visible through the other
- * (S16a §4).
- */
-export function setGroupScope(g: Grouping, key: string | null): void {
-  selectedGroups.value = { ...selectedGroups.value, [g]: key };
-}
-
-/**
- * US-3.1's session detail disclosure (S11 plan §4.5). Mirrors
- * `expandedGroups` exactly, including the per-grouping prefix and the
- * "never pruned on rescan" property: `runScan()` never touches this signal,
- * so expansion survives a rescan. Session ids are hex directory names, so
- * unlike `projectKey({kind:"none"})` / `NO_FOLDER_KEY` there is no shared
- * sentinel here — but the prefix is kept anyway so that expanding a session
- * under the project grouping does not silently expand it under the folder
- * grouping too.
- */
-export const expandedSessions = signal<ReadonlySet<string>>(new Set());
-
-export function toggleSession(g: Grouping, sessionId: string): void {
-  const key = prefixedKey(g, sessionId);
-  const next = new Set(expandedSessions.value);
-  if (next.has(key)) {
-    next.delete(key);
-  } else {
-    next.add(key);
-  }
-  expandedSessions.value = next;
-}
-
-/** The raw (unprefixed) session ids expanded under this grouping. */
-export function expandedSessionKeysFor(g: Grouping): ReadonlySet<string> {
-  const prefix = `${g}:`;
-  const result = new Set<string>();
-  for (const key of expandedSessions.value) {
-    if (key.startsWith(prefix)) {
-      result.add(key.slice(prefix.length));
-    }
-  }
-  return result;
-}
-
 /** Each field's own default direction when it becomes newly active (plan §2 Q3). */
 const DEFAULT_SORT_DIRECTION: Record<SessionSortField, SortDirection> = {
   cost: "desc",
@@ -402,8 +278,8 @@ export function setSessionSort(field: SessionSortField): void {
 /**
  * US-5.2's trend controls (S14 plan §2 Q3, Q9). Signals only — nothing is
  * written to localStorage; persistence belongs to the settings screen
- * (S15+/S21), exactly as with `grouping` (S10) and the range (S13). Neither
- * signal is touched by `runScan()`, so both survive a rescan.
+ * (S15+/S21), exactly as with the date range. Not touched by `runScan()`, so
+ * it survives a rescan.
  */
 export const trendGranularity = signal<Granularity>("month"); // Q3: month by default
 
@@ -412,19 +288,63 @@ export function setTrendGranularity(next: Granularity): void {
 }
 
 /**
- * S16a §5.1: the four report/settings pages. Replaces S15's two-value
- * `View` — that type named the two-chip `ViewSwitch`, which this session
- * deletes, so widening it in place would misdescribe what the signal is.
- * Not persisted: persistence of preference signals belongs to the settings
- * screen (S21), exactly like `grouping`, the date range and
- * `trendGranularity` above. `runScan()` never touches it (CLAUDE.md rule 9).
+ * S16c §3.1: `page` is a LOCATION, not a tab strip over one report — start, a
+ * project (with its key), a session (with its id and the project it was
+ * opened from), or the price page (until S16d). There is no grouping,
+ * expansion or per-row scope state at all: the page IS the scope.
  */
-export type Page = "overview" | "models" | "trend" | "prices";
+export type Page =
+  | { readonly kind: "start" }
+  | { readonly kind: "project"; readonly projectKey: string }
+  | { readonly kind: "session"; readonly sessionId: string; readonly projectKey: string }
+  | { readonly kind: "prices" };
 
-export const page = signal<Page>("overview");
+export const page = signal<Page>({ kind: "start" });
 
-export function setPage(next: Page): void {
-  page.value = next;
+/** Stable string identity of a location, for the focus effect and for tests. */
+export function pageKey(p: Page): string {
+  switch (p.kind) {
+    case "start":
+      return "start";
+    case "project":
+      return `project:${p.projectKey}`;
+    case "session":
+      return `session:${p.sessionId}:${p.projectKey}`;
+    case "prices":
+      return "prices";
+  }
+}
+
+/** S16c §3.1: the two panels of a report page's tab (D5). */
+export type ReportTab = "list" | "models";
+
+export const reportTab = signal<ReportTab>("list");
+
+export function setReportTab(next: ReportTab): void {
+  reportTab.value = next;
+}
+
+/**
+ * `openProject` resets the tab whether it is reached forward from a row or
+ * backward from a session page (D6) — a session row is only reachable from
+ * the list tab, so the tab being reset is the tab the user left anyway.
+ */
+export function openStart(): void {
+  page.value = { kind: "start" };
+  reportTab.value = "list";
+}
+
+export function openProject(projectKey: string): void {
+  page.value = { kind: "project", projectKey };
+  reportTab.value = "list";
+}
+
+export function openSession(sessionId: string, projectKey: string): void {
+  page.value = { kind: "session", sessionId, projectKey };
+}
+
+export function openPrices(): void {
+  page.value = { kind: "prices" };
 }
 
 /**

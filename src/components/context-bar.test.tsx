@@ -12,35 +12,16 @@ const RANGE: DateRangeFilterProps = {
   onCustomDays: () => {},
 };
 
-describe("ContextBar", () => {
-  it("renders the grouping toggle, the range filter and the scope select", () => {
-    render(
-      <ContextBar
-        grouping="project"
-        onGrouping={() => {}}
-        range={RANGE}
-        scopeOptions={[{ key: "p1", label: "Nebula" }]}
-        selectedScopeKey={null}
-        onScope={() => {}}
-      />,
-    );
+describe("ContextBar (S16c §5.2: reduced to the period control alone)", () => {
+  it("renders the period control", () => {
+    render(<ContextBar range={RANGE} />);
     expect(screen.getByTestId("context-bar")).toBeTruthy();
-    expect(screen.getByTestId("grouping-toggle")).toBeTruthy();
     expect(screen.getByTestId("range-filter")).toBeTruthy();
-    expect(screen.getByTestId("context-scope-select")).toBeTruthy();
   });
 
-  it("omits the scope select when there are no groups", () => {
-    render(
-      <ContextBar
-        grouping="project"
-        onGrouping={() => {}}
-        range={RANGE}
-        scopeOptions={[]}
-        selectedScopeKey={null}
-        onScope={() => {}}
-      />,
-    );
+  it("no longer renders a grouping toggle or a scope select", () => {
+    render(<ContextBar range={RANGE} />);
+    expect(screen.queryByTestId("grouping-toggle")).toBeNull();
     expect(screen.queryByTestId("context-scope-select")).toBeNull();
   });
 });
