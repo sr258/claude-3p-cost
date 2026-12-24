@@ -9,7 +9,6 @@ function defaultProps(overrides: Partial<HeadlineTotalProps> = {}): HeadlineTota
   return {
     costMicroUsd: 1_413_590_000,
     sessionCount: 150,
-    grouping: "project",
     scopeLabel: null,
     periodLabel: null,
     ownCostMicroUsd: null,
@@ -38,43 +37,29 @@ describe("HeadlineTotal", () => {
     expect(text).not.toContain(String(1234));
   });
 
-  it("labels the global scope by grouping", () => {
-    const { unmount } = render(
-      <HeadlineTotal {...defaultProps({ grouping: "project", scopeLabel: null })} />,
-    );
-    expect(screen.getByTestId("headline-meta").textContent).toContain(
-      translate("en", "scope.allProjects"),
-    );
-    unmount();
-
-    render(<HeadlineTotal {...defaultProps({ grouping: "folder", scopeLabel: null })} />);
-    expect(screen.getByTestId("headline-meta").textContent).toContain(
-      translate("en", "scope.allFolders"),
-    );
+  it("omits the session-count slot when sessionCount is null", () => {
+    render(<HeadlineTotal {...defaultProps({ sessionCount: null })} />);
+    expect(screen.queryByTestId("headline-sessions")).toBeNull();
   });
 
   it("names the selected scope when one is given", () => {
     render(<HeadlineTotal {...defaultProps({ scopeLabel: "Nebula Launch" })} />);
     const text = screen.getByTestId("headline-meta").textContent!;
     expect(text).toContain("Nebula Launch");
-    expect(text).not.toContain(translate("en", "scope.allProjects"));
   });
 
-  it("omits the period slot and its separator when periodLabel is null", () => {
-    render(<HeadlineTotal {...defaultProps({ periodLabel: null })} />);
+  it("renders no scope span when scopeLabel is null", () => {
+    render(<HeadlineTotal {...defaultProps({ scopeLabel: null, periodLabel: null })} />);
     const meta = screen.getByTestId("headline-meta");
-    // Only the scope and session-count spans render — no empty period slot
-    // left behind for the CSS separator (`.headline-total__meta
-    // span:not(:last-child)::after`, built the way `.status-bar` builds it)
-    // to dangle off.
-    expect(meta.querySelectorAll("span").length).toBe(2);
+    // Only the session-count span renders.
+    expect(meta.querySelectorAll("span").length).toBe(1);
   });
 
   it("includes the period text and slot when periodLabel is given", () => {
     render(<HeadlineTotal {...defaultProps({ periodLabel: "24.08.–23.09.2026" })} />);
     const meta = screen.getByTestId("headline-meta");
     expect(meta.textContent).toContain("24.08.–23.09.2026");
-    expect(meta.querySelectorAll("span").length).toBe(3);
+    expect(meta.querySelectorAll("span").length).toBe(2);
   });
 
   it("shows no own-cost line when ownCostMicroUsd is null", () => {

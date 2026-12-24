@@ -320,6 +320,30 @@ export function findGroup(groups: readonly GroupRow[], key: string | null): Grou
   return groups.find((group) => group.key === key) ?? null;
 }
 
+/**
+ * S16c §3.2/§3.4: `sessionId` is NOT a unique key across merged roots,
+ * accounts and profiles (discovery pushes one `SessionRow` per directory
+ * containing `audit.jsonl`, with no de-duplication). A page keyed on an id
+ * could therefore show one session's figures under another's title — the
+ * worst class of bug this app can have — so every lookup by session id must
+ * go through this three-way result, never a bare `.find()`.
+ */
+export type SessionLookup =
+  | { readonly kind: "one"; readonly session: SessionRow }
+  | { readonly kind: "none" }
+  | { readonly kind: "ambiguous"; readonly count: number };
+
+export function findSession(sessions: readonly SessionRow[], sessionId: string): SessionLookup {
+  const matches = sessions.filter((session) => session.sessionId === sessionId);
+  if (matches.length === 0) {
+    return { kind: "none" };
+  }
+  if (matches.length > 1) {
+    return { kind: "ambiguous", count: matches.length };
+  }
+  return { kind: "one", session: matches[0]! };
+}
+
 export type SortDirection = "asc" | "desc";
 export type RowSortField = "cost" | "requests" | "duration" | "lastActivity";
 

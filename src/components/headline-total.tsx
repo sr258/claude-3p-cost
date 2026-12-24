@@ -10,17 +10,21 @@
  * from `report.totals` / `report.sessions.length` or the selected group's own
  * fields (LEARNINGS: `CostTotals` carries no session count, so any total is
  * necessarily derived, and must never be a re-sum of visible rows).
+ *
+ * S16c (plan §5.2): `grouping` is gone — the page itself is now the scope,
+ * so there is no "all projects"/"all folders" fallback text to choose
+ * between. `sessionCount` is `number | null`: `null` omits the session-count
+ * slot entirely, for the session page, where a single session's own request
+ * count belongs to a different line, not here.
  */
 import { t, tCurrency, tNumber, tPlural } from "../i18n/index.js";
-import type { Grouping } from "../state/app-state.js";
 
 export interface HeadlineTotalProps {
   /** report.totals.costMicroUsd, or the selected group's. Never re-aggregated here. */
   readonly costMicroUsd: number;
-  /** report.sessions.length, or the group's own sessionCount. Never a re-sum. */
-  readonly sessionCount: number;
-  readonly grouping: Grouping;
-  /** null = global scope -> scope.allProjects / scope.allFolders. */
+  /** report.sessions.length, or the group's own sessionCount. null omits the slot. */
+  readonly sessionCount: number | null;
+  /** The scope's label text, e.g. a project name or the no-project label. null = no scope line. */
   readonly scopeLabel: string | null;
   /** null = all time. Built by rangeLabel(); this component does no date maths. */
   readonly periodLabel: string | null;
@@ -33,15 +37,11 @@ export function HeadlineTotal(props: HeadlineTotalProps) {
   const {
     costMicroUsd,
     sessionCount,
-    grouping,
     scopeLabel,
     periodLabel,
     ownCostMicroUsd,
     ownExcludedSessions,
   } = props;
-
-  const scopeText =
-    scopeLabel ?? (grouping === "folder" ? t("scope.allFolders") : t("scope.allProjects"));
 
   return (
     <div class="headline-total" data-testid="headline-total">
@@ -50,9 +50,11 @@ export function HeadlineTotal(props: HeadlineTotalProps) {
         {tCurrency(costMicroUsd / 1e6)}
       </p>
       <p class="headline-total__meta" data-testid="headline-meta">
-        <span>{scopeText}</span>
+        {scopeLabel !== null && <span>{scopeLabel}</span>}
         {periodLabel !== null && <span>{periodLabel}</span>}
-        <span data-testid="headline-sessions">{tPlural("scan.sessionCount", sessionCount)}</span>
+        {sessionCount !== null && (
+          <span data-testid="headline-sessions">{tPlural("scan.sessionCount", sessionCount)}</span>
+        )}
       </p>
       {ownCostMicroUsd !== null && (
         <p class="headline-total__own" data-testid="headline-own-cost">
@@ -64,7 +66,7 @@ export function HeadlineTotal(props: HeadlineTotalProps) {
               <span class="visually-hidden">
                 {t(
                   ownExcludedSessions === 1 ? "recompute.excluded.one" : "recompute.excluded.other",
-                  { count: tNumber(ownExcludedSessions), total: tNumber(sessionCount) },
+                  { count: tNumber(ownExcludedSessions), total: tNumber(sessionCount ?? 0) },
                 )}
               </span>
             </span>

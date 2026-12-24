@@ -9,6 +9,29 @@ Newest entry first.
 
 ---
 
+- **A click test under a CSS overlay does not prove that hover text works.**
+  Playwright refuses a click on a covered sibling cell but silently accepts one
+  on a covered descendant of the overlay's own button, so the test stays green
+  while the `title` is unreachable. Assert the topmost element with
+  `document.elementFromPoint` at the element's centre, then click with
+  `page.mouse.click` at those coordinates.
+- **`SessionRow.sessionId` is not a unique key.** Discovery adds one row per
+  directory across all roots, accounts and profiles, and two directories can
+  collapse onto one ID. Look sessions up through `findSession`, whose result can
+  be "ambiguous"; `recomputeReport().bySessionId` silently keeps the last of two
+  rows. The reference data contains no duplicate, so only a synthetic fixture
+  tests this.
+- **Compare the values of sentinel keys, not their names.** Two modules each
+  defined a "nothing here" key with the same string, so filling one map from
+  both silently overwrote an entry and showed a wrong total. A test using two
+  different keys cannot see it.
+- **A recomputation fixture must vary token counts, not the stored cost.**
+  Recomputation prices tokens, so fixtures that differ only in `costMicroUsd`
+  give identical results and separate nothing.
+- **Focus after navigation cannot be read in the same tick as the page
+  change.** Preact runs `useEffect` after paint, so a single immediate read can
+  see `document.body` and look like an accessibility bug. Use a retrying
+  assertion.
 - **A diff-shaped invariant must be stated as a token-level comparison, not a
   line grep.** A line-oriented filter cannot express "same element, rewrapped",
   so a formatter that rewraps a tag when a new attribute crosses `printWidth`

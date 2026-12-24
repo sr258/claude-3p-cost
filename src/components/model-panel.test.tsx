@@ -127,11 +127,13 @@ describe("ModelPanel", () => {
     expect(screen.getByTestId("model-empty")).toBeTruthy();
   });
 
-  // S16a §7.1: the scope-reset control moved to the context bar's
-  // `ScopeSelect` — a page cannot be closed, and the reset affordance is now
-  // "choose the all-scope option there" (re-homed to
-  // scope-select.test.tsx's "calls onChange with null when the all-scope
-  // option is chosen"). What ModelPanel keeps is the scope LABEL.
+  // S16a §7.1 removed `onClose`/`onResetScope`; S16c removed the scope
+  // control outright, because the open page IS the scope (the breakdown is
+  // a tab of the start or project page, and `app.tsx` chooses which
+  // `ModelBreakdown` it gets — covered by `app.test.tsx`'s "the project
+  // page's figures come from the group and the start page's from the
+  // report" and `navigation.spec.ts`'s Models-tab cases). What ModelPanel
+  // keeps is the scope LABEL.
   it("renders the scope label for a group scope", () => {
     render(
       <ModelPanel

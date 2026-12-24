@@ -14,6 +14,7 @@ import {
   compareSessionRows,
   costShare,
   findGroup,
+  findSession,
   sessionLastActivity,
   unattributedCostMicroUsd,
 } from "./report.js";
@@ -881,5 +882,45 @@ describe("buildReport", () => {
       // The dropped session's January request must never leak into byDay.
       expect(report.byDay.map((b) => b.key)).not.toContain("2026-01-01");
     });
+  });
+});
+
+describe("findSession (S16c §3.2)", () => {
+  it("returns one for a unique id", () => {
+    const sessions = [
+      makeSession("sess-a", [makeRequest({ costMicroUsd: 100 })]),
+      makeSession("sess-b", [makeRequest({ costMicroUsd: 200 })]),
+    ];
+    const report = buildReport(sessions, []);
+
+    const result = findSession(report.sessions, "sess-a");
+
+    expect(result.kind).toBe("one");
+    expect(result.kind === "one" && result.session.sessionId).toBe("sess-a");
+  });
+
+  it("returns none for an unknown id", () => {
+    const sessions = [makeSession("sess-a", [makeRequest({ costMicroUsd: 100 })])];
+    const report = buildReport(sessions, []);
+
+    expect(findSession(report.sessions, "does-not-exist")).toEqual({ kind: "none" });
+  });
+
+  it("reports the count when two rows share an id (synthetic duplicate fixture)", () => {
+    // Real-data pin (`reference-distribution.test.ts`) cannot prove this
+    // guard: the reference tree's session ids are all distinct, so only a
+    // fixture engineered to collide can exercise the "ambiguous" branch
+    // (LEARNINGS: a real-data pin cannot prove a guard inert on that data).
+    const sessions = [
+      makeSession("dup", [makeRequest({ costMicroUsd: 100 })], {
+        project: { kind: "named", spaceId: "p1", name: "One" },
+      }),
+      makeSession("dup", [makeRequest({ costMicroUsd: 200 })], {
+        project: { kind: "named", spaceId: "p2", name: "Two" },
+      }),
+    ];
+    const report = buildReport(sessions, []);
+
+    expect(findSession(report.sessions, "dup")).toEqual({ kind: "ambiguous", count: 2 });
   });
 });

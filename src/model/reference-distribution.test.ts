@@ -156,5 +156,15 @@ describe.skipIf(!existsSync(dir))("reference distribution", () => {
     expect(recomputation.costMicroUsd).toBe(1_448_439_674);
     expect(recomputation.bracket).not.toBeNull();
     expect(recomputation.bracket!.costMicroUsd).toBe(1_249_165_035);
+
+    // S16c §3.4: the real-data companion to the synthetic duplicate fixture
+    // in `report.test.ts`'s "findSession reports the count when two rows
+    // share an id" — `sessionId` is NOT guaranteed unique across merged
+    // roots/accounts/profiles in general, but this pin says the real
+    // reference tree happens to have none (LEARNINGS: a real-data pin cannot
+    // prove a guard inert on that data; the synthetic fixture is the one
+    // that actually exercises `findSession`'s "ambiguous" branch).
+    const sessionIds = report.sessions.map((s) => s.sessionId);
+    expect(new Set(sessionIds).size).toBe(sessionIds.length);
   });
 });

@@ -1,30 +1,31 @@
 /**
- * US-2.2's session drill-down table (S9 plan §6.3). Props only — no signal
- * reads, no sorting inside: `sessions` arrives already sorted by the caller,
- * exactly like `OverviewTable` (S8 plan §2 Q6). Rendered inline, in a
- * `<td colSpan>` under the owning project row (S9 plan §1, Option A).
+ * US-2.2's session list (S9 plan §6.3). Props only — no signal reads, no
+ * sorting inside: `sessions` arrives already sorted by the caller, exactly
+ * like `OverviewTable` (S8 plan §2 Q6).
  *
- * Session rows are NOT clickable and carry no navigation (S9 plan §3) — that
- * is S11's job.
- *
- * S16a §6.2: the session-ID column is gone — a session directory id told
- * nobody anything as a column. It survives as the title of an untitled
- * session (below) and as a monospace line in `SessionDetail`'s header. The
- * detail row's `colSpan` is derived from `COLUMNS.length` rather than
- * hardcoded, so the next column change cannot silently desynchronise it.
+ * S16c §4.2 (D4): a session row OPENS the session page instead of expanding
+ * a detail row. One real `<button class="c3p-btn--row">` in the first
+ * cell, its hit area stretched over the whole row by CSS; title (or the
+ * directory id), the archived badge, the partial badge, and — on the
+ * no-project page (`showFolder`) — the folder text all move INSIDE that
+ * button, so the whole row is one hit target with a keyboard equivalent for
+ * free, and its accessible name comes from its content (never an
+ * `aria-label`). The folder's absolute path stays a hover-only `title=` on
+ * a descendant `<span>` — it reaches neither the button's accessible name
+ * (a descendant's `title` does not contribute to an ancestor's name from
+ * content) nor its `textContent` (attribute values are not part of it) —
+ * see CLAUDE.md "Visual system" and the S16c plan §4.2.
  */
-import { Fragment } from "preact";
 import { t, tCurrency, tDateTime, tDuration, tNumber, tPercent } from "../i18n/index.js";
-import { SessionDetail } from "./session-detail.js";
+import { sessionFolderParts } from "./group-label.js";
 import type { SessionRow } from "../model/report-types.js";
 import { sessionLastActivity, type SessionSortField, type SortDirection } from "../model/report.js";
 import type { SessionRecomputation } from "../model/recompute.js";
 
 const SIGNED: Intl.NumberFormatOptions = { signDisplay: "exceptZero" };
 
-/** The eight column headers, none of which take a placeholder. */
+/** The column headers, none of which take a placeholder. */
 type ColumnLabelKey =
-  | "session.columnDisclosure"
   | "session.columnTitle"
   | "session.columnRequests"
   | "session.columnCost"
@@ -34,7 +35,7 @@ type ColumnLabelKey =
   | "session.columnLastActivity";
 
 export interface SessionTableProps {
-  /** The owning group's key. Used for ids and the caption; never for sorting. */
+  /** The owning group's key. Used only for the table's data attribute, never for sorting. */
   readonly groupKey: string;
   /** The owning group's display label, for the (visually hidden) caption. */
   readonly groupLabel: string;
@@ -43,11 +44,10 @@ export interface SessionTableProps {
   readonly sortField: SessionSortField;
   readonly sortDirection: SortDirection;
   readonly onSort: (field: SessionSortField) => void;
-  /** US-3.1's session detail disclosure (S11 plan §4.6). */
-  readonly expandedSessionKeys: ReadonlySet<string>;
-  readonly onToggleSession: (sessionId: string) => void;
-  /** Threaded to `SessionDetail`'s tool-usage-unfiltered note (S13 plan §4.8, Q11). */
-  readonly rangeActive: boolean;
+  /** Opens the session page. Required (LEARNINGS: optional props leave the test unwritten). */
+  readonly onOpen: (sessionId: string) => void;
+  /** US-2.4: true only on the "(no project)" page. Required for the same reason as `onOpen`. */
+  readonly showFolder: boolean;
   /** Keyed by `SessionRow.sessionId`. Null when no own price is configured (S16 §2.2). */
   readonly sessionRecomputations?: ReadonlyMap<string, SessionRecomputation> | null;
 }
@@ -56,17 +56,9 @@ interface ColumnDef {
   readonly field: SessionSortField | null;
   readonly testId: string;
   readonly labelKey: ColumnLabelKey;
-  /** The disclosure column's header text is visually hidden, not empty. */
-  readonly hiddenLabel?: boolean;
 }
 
 const COLUMNS: readonly ColumnDef[] = [
-  {
-    field: null,
-    testId: "cell-disclosure",
-    labelKey: "session.columnDisclosure",
-    hiddenLabel: true,
-  },
   { field: "title", testId: "cell-title", labelKey: "session.columnTitle" },
   { field: "requests", testId: "cell-requests", labelKey: "session.columnRequests" },
   { field: "cost", testId: "cell-cost", labelKey: "session.columnCost" },
@@ -78,19 +70,19 @@ const COLUMNS: readonly ColumnDef[] = [
 
 export function SessionTable(props: SessionTableProps) {
   const {
+    groupKey,
     groupLabel,
     sessions,
     sortField,
     sortDirection,
     onSort,
-    expandedSessionKeys,
-    onToggleSession,
-    rangeActive,
+    onOpen,
+    showFolder,
     sessionRecomputations,
   } = props;
 
   return (
-    <table class="session-table" data-testid="session-table" data-group-key={props.groupKey}>
+    <table class="session-table" data-testid="session-table" data-group-key={groupKey}>
       <caption class="visually-hidden">
         {t("session.tableCaption", { project: groupLabel })}
       </caption>
@@ -100,11 +92,7 @@ export function SessionTable(props: SessionTableProps) {
             if (column.field === null) {
               return (
                 <th scope="col" key={column.testId}>
-                  {column.hiddenLabel ? (
-                    <span class="visually-hidden">{t(column.labelKey)}</span>
-                  ) : (
-                    t(column.labelKey)
-                  )}
+                  {t(column.labelKey)}
                 </th>
               );
             }
@@ -133,32 +121,22 @@ export function SessionTable(props: SessionTableProps) {
       <tbody>
         {sessions.map((session) => {
           const lastActivity = sessionLastActivity(session);
-          const isExpanded = expandedSessionKeys.has(session.sessionId);
-          const detailId = `session-detail-${session.sessionId}`;
-          const toggleLabel = isExpanded
-            ? t("detail.collapseSession", { id: session.sessionId })
-            : t("detail.expandSession", { id: session.sessionId });
+          const folderParts = showFolder ? sessionFolderParts(session.folder) : [];
           return (
-            <Fragment key={session.sessionId}>
-              <tr
-                data-testid="session-row"
-                data-session-id={session.sessionId}
-                data-archived={session.isArchived ? "true" : undefined}
-                data-partial={session.isPartial}
-              >
-                <td data-testid="cell-disclosure">
-                  <button
-                    type="button"
-                    data-testid="session-disclosure"
-                    aria-expanded={isExpanded}
-                    aria-controls={detailId}
-                    aria-label={toggleLabel}
-                    onClick={() => onToggleSession(session.sessionId)}
-                  >
-                    {isExpanded ? "▼" : "▶"}
-                  </button>
-                </td>
-                <td data-testid="cell-title">
+            <tr
+              data-testid="session-row"
+              data-session-id={session.sessionId}
+              data-archived={session.isArchived ? "true" : undefined}
+              data-partial={session.isPartial}
+              key={session.sessionId}
+            >
+              <th scope="row" data-testid="cell-title">
+                <button
+                  type="button"
+                  class="c3p-btn c3p-btn--quiet c3p-btn--row"
+                  data-testid="session-open"
+                  onClick={() => onOpen(session.sessionId)}
+                >
                   {session.title === "" ? (
                     <span class="session-table__id">{session.sessionId}</span>
                   ) : (
@@ -185,63 +163,68 @@ export function SessionTable(props: SessionTableProps) {
                       </span>
                     </span>
                   )}
-                </td>
-                <td data-testid="cell-requests">{tNumber(session.totals.requests)}</td>
-                <td data-testid="cell-cost">
-                  {tCurrency(session.totals.costMicroUsd / 1e6)}
-                  {(() => {
-                    const own = sessionRecomputations?.get(session.sessionId) ?? null;
-                    if (own === null) {
-                      return null;
-                    }
-                    let text: string;
-                    if (own.sessionExcluded) {
-                      text = t("session.costOwnNotComputable");
-                    } else if (own.deviationRatio === null) {
-                      text = t("session.costOwnNoBase", {
-                        cost: tCurrency(own.costMicroUsd / 1e6),
-                      });
-                    } else {
-                      text = t("session.costOwn", {
-                        cost: tCurrency(own.costMicroUsd / 1e6),
-                        ratio: tPercent(own.deviationRatio, SIGNED),
-                      });
-                    }
-                    return (
-                      <span
-                        class="session-table__cost-own"
-                        data-testid="cell-cost-own"
-                        data-computed="true"
-                      >
-                        <span class="visually-hidden">{t("headline.ownCostLabel")} </span>
-                        {text}
-                      </span>
-                    );
-                  })()}
-                </td>
-                <td data-testid="cell-output-tokens">
-                  {tNumber(session.totals.tokens.outputTokens)}
-                </td>
-                <td data-testid="cell-cache-read">
-                  {tNumber(session.totals.tokens.cacheReadInputTokens)}
-                </td>
-                <td data-testid="cell-duration">{tDuration(session.totals.durationMs)}</td>
-                <td data-testid="cell-last-activity">
-                  {lastActivity === null ? t("session.noActivity") : tDateTime(lastActivity)}
-                </td>
-              </tr>
-              {isExpanded && (
-                <tr data-testid="session-detail-row">
-                  <td colSpan={COLUMNS.length} id={detailId}>
-                    <SessionDetail
-                      session={session}
-                      rangeActive={rangeActive}
-                      recomputation={sessionRecomputations?.get(session.sessionId) ?? null}
-                    />
-                  </td>
-                </tr>
-              )}
-            </Fragment>
+                  {folderParts.length > 0 && (
+                    <span data-testid="session-folder" class="session-table__folder">
+                      {t("session.folderLabel")}{" "}
+                      {folderParts.map((part, index) => (
+                        <span key={index}>
+                          {index > 0 && ", "}
+                          <span title={part.title}>{part.text}</span>
+                          {part.isNetworkDrive && (
+                            <span class="network-drive-badge" data-testid="network-drive-badge">
+                              {t("overview.networkDrive")}
+                            </span>
+                          )}
+                        </span>
+                      ))}
+                    </span>
+                  )}
+                </button>
+              </th>
+              <td data-testid="cell-requests">{tNumber(session.totals.requests)}</td>
+              <td data-testid="cell-cost">
+                {tCurrency(session.totals.costMicroUsd / 1e6)}
+                {(() => {
+                  const own = sessionRecomputations?.get(session.sessionId) ?? null;
+                  if (own === null) {
+                    return null;
+                  }
+                  let text: string;
+                  if (own.sessionExcluded) {
+                    text = t("session.costOwnNotComputable");
+                  } else if (own.deviationRatio === null) {
+                    text = t("session.costOwnNoBase", {
+                      cost: tCurrency(own.costMicroUsd / 1e6),
+                    });
+                  } else {
+                    text = t("session.costOwn", {
+                      cost: tCurrency(own.costMicroUsd / 1e6),
+                      ratio: tPercent(own.deviationRatio, SIGNED),
+                    });
+                  }
+                  return (
+                    <span
+                      class="session-table__cost-own"
+                      data-testid="cell-cost-own"
+                      data-computed="true"
+                    >
+                      <span class="visually-hidden">{t("headline.ownCostLabel")} </span>
+                      {text}
+                    </span>
+                  );
+                })()}
+              </td>
+              <td data-testid="cell-output-tokens">
+                {tNumber(session.totals.tokens.outputTokens)}
+              </td>
+              <td data-testid="cell-cache-read">
+                {tNumber(session.totals.tokens.cacheReadInputTokens)}
+              </td>
+              <td data-testid="cell-duration">{tDuration(session.totals.durationMs)}</td>
+              <td data-testid="cell-last-activity">
+                {lastActivity === null ? t("session.noActivity") : tDateTime(lastActivity)}
+              </td>
+            </tr>
           );
         })}
       </tbody>

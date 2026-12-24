@@ -1,9 +1,12 @@
 /**
- * US-3.1's cost-driver detail path (S11 plan §7, NFR-9, NFR-11). Every
- * assertion is on `data-testid`, `data-session-id`, `data-error`,
- * `aria-expanded`, or a value derived from the catalogue — never on a
- * quoted English string (LEARNINGS: a quoted English string in an
- * end-to-end assertion is the translated-text trap in its easiest disguise).
+ * US-3.1's cost-driver detail path (S11 plan §7, NFR-9, NFR-11). S16c moves
+ * `SessionDetail` onto the session's own page unchanged (CLAUDE.md's
+ * "unchanged on purpose" list) — reached by opening the project, then the
+ * session, instead of expanding two disclosures. Every assertion is on
+ * `data-testid`, `data-session-id`, `data-error`, or a value derived from
+ * the catalogue — never on a quoted English string (LEARNINGS: a quoted
+ * English string in an end-to-end assertion is the translated-text trap in
+ * its easiest disguise).
  */
 import { expect, test } from "@playwright/test";
 import { translate } from "../src/i18n/translate.js";
@@ -19,10 +22,10 @@ async function expandCostDriversSession(page: import("@playwright/test").Page, s
   const groupRow = page.locator(
     `[data-testid="group-row"][data-group-key="${COST_DRIVERS_SPACE_ID}"]`,
   );
-  await groupRow.getByTestId("group-disclosure").click();
+  await groupRow.getByTestId("group-open").click();
 
   const sessionRow = page.locator(`[data-testid="session-row"][data-session-id="${sessionId}"]`);
-  await sessionRow.getByTestId("session-disclosure").click();
+  await sessionRow.getByTestId("session-open").click();
   return sessionRow;
 }
 
@@ -113,17 +116,13 @@ test("a session with no server-tool use shows no server-tool summary", async ({ 
   await expect(detail.getByTestId("server-tool-summary")).toHaveCount(0);
 });
 
-test("collapsing the session removes the detail", async ({ page }) => {
+test("going back from the session page removes the detail", async ({ page }) => {
   await gotoApp(page, { tree: costDriversTree, locale: "en" });
 
-  const sessionRow = await expandCostDriversSession(page, COST_DRIVERS_SESSION_ID);
+  await expandCostDriversSession(page, COST_DRIVERS_SESSION_ID);
   await expect(page.getByTestId("session-detail")).toHaveCount(1);
 
-  const disclosure = sessionRow.getByTestId("session-disclosure");
-  await expect(disclosure).toHaveAttribute("aria-expanded", "true");
-  await disclosure.click();
+  await page.getByTestId("back-link").click();
 
-  await expect(disclosure).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByTestId("session-detail")).toHaveCount(0);
-  await expect(page.getByTestId("session-detail-row")).toHaveCount(0);
 });

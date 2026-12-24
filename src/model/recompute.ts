@@ -447,11 +447,14 @@ export function recomputeReport(report: Report, table: PriceTable): ReportRecomp
     bySessionId.set(session.sessionId, recomputeSession(session, table));
   }
 
+  // S16c §3.3: `projectKey({kind:"none"})` and `NO_FOLDER_KEY` are the same
+  // string ("\u0000none"), so keying folder groups here too silently
+  // overwrote the no-project bucket with the no-folder group's figure
+  // whenever the two differ. Nothing reads folder group keys after S16c
+  // (folder grouping leaves the UI; S16f deletes folder-grouping code
+  // outright), so the fix is simply not to populate them.
   const byGroupKey = new Map<string, Recomputation>();
   for (const group of report.projectGroups) {
-    byGroupKey.set(group.key, recomputeSessions(group.sessions, table));
-  }
-  for (const group of report.folderGroups) {
     byGroupKey.set(group.key, recomputeSessions(group.sessions, table));
   }
 

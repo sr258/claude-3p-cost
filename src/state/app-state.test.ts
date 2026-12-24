@@ -1,11 +1,8 @@
 /**
- * `runScan`'s NFR-2/NFR-3 wiring (S8 plan §6.7): `lastScanAt` on success,
- * the partial report reaching `report.value` before `scanState` flips to
- * "done", and a failure never throwing.
- *
- * `discovery.js`, `filesystem.js` and `scan.js` are mocked at the module
- * boundary `app-state.ts` imports them through, so `runScan`'s own logic is
- * exercised without a real filesystem or a real scan.
+ * S16c §3.1: `page` is a LOCATION, not a tab strip. This file keeps
+ * `runScan`'s NFR-2/NFR-3 wiring tests and replaces every test that exercised
+ * deleted signals (`grouping`, expansion, per-row scope) with the new
+ * location/tab API.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ALL_TIME, isAllTime } from "../model/date-range.js";
@@ -65,39 +62,32 @@ import { scanDiscovery } from "../services/scan.js";
 import { DEFAULT_PRICES } from "../model/default-prices.js";
 import {
   activeRange,
-  clearGroupScope,
   clearRange,
-  expandedGroups,
-  expandedKeysFor,
-  expandedSessionKeysFor,
-  expandedSessions,
-  grouping,
   lastScanAt,
+  openProject,
+  openSession,
+  openStart,
   ownPricesConfigured,
   page,
+  pageKey,
   priceOverrides,
   priceTable,
   rangeInvalid,
-  recomputation,
   rangePreset,
+  recomputation,
   report,
+  reportTab,
   resetAllPrices,
   runScan,
   scanState,
-  selectedGroupKey,
-  selectedGroups,
   sessionSortDirection,
   sessionSortField,
   setCustomDays,
-  setGrouping,
-  setGroupScope,
-  setPage,
   setPrice,
   setRangePreset,
+  setReportTab,
   setSessionSort,
-  toggleGroup,
-  toggleGroupScope,
-  toggleSession,
+  trendGranularity,
 } from "./app-state.js";
 
 describe("runScan", () => {
@@ -141,172 +131,104 @@ describe("runScan", () => {
   });
 });
 
-describe("expandedGroups / toggleGroup", () => {
+describe("page / pageKey / openStart / openProject / openSession (S16c §3.1)", () => {
   beforeEach(() => {
-    expandedGroups.value = new Set();
+    openStart();
   });
 
-  // Amended for S10 (plan §0.3 item 5, §9.1): toggleGroup gains a leading
-  // `grouping` argument. Both cases below keep the exact property they were
-  // written to guard — "toggling twice removes the key" and "toggling keeps
-  // other expanded keys" — now scoped to one grouping ("project").
-  it("toggleGroup adds a key and toggling again removes it", () => {
-    toggleGroup("project", "a");
-    expect(expandedKeysFor("project").has("a")).toBe(true);
-    toggleGroup("project", "a");
-    expect(expandedKeysFor("project").has("a")).toBe(false);
+  it("page defaults to / resets to start", () => {
+    expect(page.value).toEqual({ kind: "start" });
   });
 
-  it("toggleGroup keeps other expanded keys", () => {
-    toggleGroup("project", "a");
-    toggleGroup("project", "b");
-    expect([...expandedKeysFor("project")].sort()).toEqual(["a", "b"]);
-    toggleGroup("project", "a");
-    expect([...expandedKeysFor("project")]).toEqual(["b"]);
+  it("openProject stores the project key and resets the report tab to list", () => {
+    setReportTab("models");
+    openProject("proj-1");
+    expect(page.value).toEqual({ kind: "project", projectKey: "proj-1" });
+    expect(reportTab.value).toBe("list");
   });
 
-  it("expansion is tracked per grouping: the same key open under projects is closed under folders", () => {
-    toggleGroup("project", "shared-key");
-    expect(expandedKeysFor("project").has("shared-key")).toBe(true);
-    expect(expandedKeysFor("folder").has("shared-key")).toBe(false);
-  });
-});
-
-describe("setGrouping", () => {
-  it("switches the grouping signal", () => {
-    grouping.value = "project";
-    setGrouping("folder");
-    expect(grouping.value).toBe("folder");
-    setGrouping("project");
-    expect(grouping.value).toBe("project");
-  });
-});
-
-describe("selectedGroups / toggleGroupScope / clearGroupScope", () => {
-  beforeEach(() => {
-    selectedGroups.value = { project: null, folder: null };
+  it("openProject resets the report tab whether it is a forward navigation or a back link", () => {
+    openProject("proj-1");
+    setReportTab("models");
+    // Simulates the session page's back link, which also calls openProject.
+    openProject("proj-1");
+    expect(reportTab.value).toBe("list");
   });
 
-  it("toggleGroupScope selects a group and selecting it again returns to all", () => {
-    toggleGroupScope("project", "p1");
-    expect(selectedGroupKey("project")).toBe("p1");
-    toggleGroupScope("project", "p1");
-    expect(selectedGroupKey("project")).toBeNull();
+  it("openSession stores the session id and the project it was opened from", () => {
+    openSession("sess-1", "proj-1");
+    expect(page.value).toEqual({ kind: "session", sessionId: "sess-1", projectKey: "proj-1" });
   });
 
-  it("scope is tracked per grouping: switching grouping restores that grouping's scope", () => {
-    toggleGroupScope("project", "p1");
-    toggleGroupScope("folder", "f1");
-    expect(selectedGroupKey("project")).toBe("p1");
-    expect(selectedGroupKey("folder")).toBe("f1");
-  });
-
-  it("clearGroupScope returns the panel to all", () => {
-    toggleGroupScope("project", "p1");
-    clearGroupScope("project");
-    expect(selectedGroupKey("project")).toBeNull();
-  });
-
-  it("a scope key for a group that vanished is kept, not pruned", () => {
-    toggleGroupScope("project", "vanished");
-    // No rescan-triggered pruning: the signal itself is untouched by anything
-    // but an explicit toggle/clear call.
-    expect(selectedGroupKey("project")).toBe("vanished");
-  });
-});
-
-describe("page / setPage (S16a §5.1)", () => {
-  it("page defaults to overview", () => {
-    expect(page.value).toBe("overview");
-  });
-
-  it("setPage changes the page", () => {
-    setPage("models");
-    expect(page.value).toBe("models");
-    setPage("trend");
-    expect(page.value).toBe("trend");
-    setPage("prices");
-    expect(page.value).toBe("prices");
-    setPage("overview");
-    expect(page.value).toBe("overview");
-  });
-});
-
-describe("setGroupScope (S16a §5.1)", () => {
-  beforeEach(() => {
-    selectedGroups.value = { project: null, folder: null };
-  });
-
-  it("sets and clears the scope of one grouping without touching the other", () => {
-    setGroupScope("project", "p1");
-    setGroupScope("folder", "f1");
-    expect(selectedGroupKey("project")).toBe("p1");
-    expect(selectedGroupKey("folder")).toBe("f1");
-
-    setGroupScope("project", null);
-    expect(selectedGroupKey("project")).toBeNull();
-    expect(selectedGroupKey("folder")).toBe("f1");
-  });
-
-  it("setting the same key again does not toggle it off (unlike toggleGroupScope)", () => {
-    setGroupScope("project", "p1");
-    setGroupScope("project", "p1");
-    expect(selectedGroupKey("project")).toBe("p1");
-  });
-});
-
-/**
- * The load-bearing test of S16a (plan §7.1): navigating through every page
- * and back must not reset expansion, session expansion, sort, scope,
- * grouping or the date range. Every value below is deliberately
- * NON-default — a test that navigates from a pristine state would agree
- * with a bug that resets everything to the default (LEARNINGS).
- */
-describe("navigating does not reset report-scoped state", () => {
-  beforeEach(() => {
-    // Isolation from every other describe block in this file: these signals
-    // are module-level and NOT reset by a global hook (each describe here
-    // resets only what it touches).
-    grouping.value = "project";
-    expandedGroups.value = new Set();
-    expandedSessions.value = new Set();
-    selectedGroups.value = { project: null, folder: null };
-    sessionSortField.value = "cost";
-    sessionSortDirection.value = "desc";
-    clearRange();
-  });
-
-  afterEach(() => {
-    grouping.value = "project";
-    expandedGroups.value = new Set();
-    expandedSessions.value = new Set();
-    selectedGroups.value = { project: null, folder: null };
-    sessionSortField.value = "cost";
-    sessionSortDirection.value = "desc";
-    clearRange();
-  });
-
-  it("expansion, session expansion, sort, scope, grouping and range survive a round trip through every page", () => {
-    setGrouping("folder");
-    toggleGroup("folder", "f1");
-    toggleSession("folder", "sess1");
-    setSessionSort("duration");
-    setGroupScope("folder", "f1");
+  it("openStart resets the report tab but leaves the period, the sort and the trend granularity alone", () => {
+    setReportTab("models");
     setRangePreset("thisMonth");
+    setSessionSort("duration");
+    trendGranularity.value = "day";
 
-    const pages: readonly (typeof page.value)[] = ["models", "trend", "prices", "overview"];
-    for (const next of pages) {
-      setPage(next);
-    }
+    openStart();
 
-    expect(page.value).toBe("overview");
-    expect(grouping.value).toBe("folder");
-    expect(expandedKeysFor("folder").has("f1")).toBe(true);
-    expect(expandedSessionKeysFor("folder").has("sess1")).toBe(true);
-    expect(sessionSortField.value).toBe("duration");
-    expect(sessionSortDirection.value).toBe("desc");
-    expect(selectedGroupKey("folder")).toBe("f1");
+    expect(page.value).toEqual({ kind: "start" });
+    expect(reportTab.value).toBe("list");
     expect(rangePreset.value).toBe("thisMonth");
+    expect(sessionSortField.value).toBe("duration");
+    expect(trendGranularity.value).toBe("day");
+
+    setRangePreset("all");
+  });
+
+  it("pageKey distinguishes two projects and two sessions", () => {
+    expect(pageKey({ kind: "project", projectKey: "a" })).not.toBe(
+      pageKey({ kind: "project", projectKey: "b" }),
+    );
+    expect(pageKey({ kind: "session", sessionId: "a", projectKey: "p" })).not.toBe(
+      pageKey({ kind: "session", sessionId: "b", projectKey: "p" }),
+    );
+    expect(pageKey({ kind: "start" })).toBe(pageKey({ kind: "start" }));
+  });
+});
+
+describe("runScan does not touch the page, the period or the sort", () => {
+  beforeEach(() => {
+    vi.mocked(scanDiscovery).mockReset();
+  });
+
+  it("extends the existing rescan test with the new location signal", async () => {
+    openProject("proj-1");
+    setReportTab("models");
+    setSessionSort("duration");
+    setRangePreset("thisMonth");
+    vi.mocked(scanDiscovery).mockResolvedValue(makeScanResult(0));
+
+    await runScan();
+
+    expect(page.value).toEqual({ kind: "project", projectKey: "proj-1" });
+    expect(reportTab.value).toBe("models");
+    expect(sessionSortField.value).toBe("duration");
+    expect(rangePreset.value).toBe("thisMonth");
+
+    openStart();
+    clearRange();
+  });
+});
+
+describe("setLocale leaves the page, the report tab and the period untouched", () => {
+  it("does not reset navigation or period state", async () => {
+    const { setLocale, locale } = await import("./app-state.js");
+    openProject("proj-1");
+    setReportTab("models");
+    setRangePreset("thisMonth");
+    const before = locale.value;
+
+    setLocale(before === "de" ? "en" : "de");
+
+    expect(page.value).toEqual({ kind: "project", projectKey: "proj-1" });
+    expect(reportTab.value).toBe("models");
+    expect(rangePreset.value).toBe("thisMonth");
+
+    setLocale(before);
+    openStart();
+    clearRange();
   });
 });
 
@@ -334,66 +256,14 @@ describe("sessionSortField / sessionSortDirection / setSessionSort", () => {
     expect(sessionSortDirection.value).toBe("desc");
   });
 
-  it("expansion and sort state survive a rescan", async () => {
-    toggleGroup("project", "a");
+  it("sort state survives a rescan", async () => {
     setSessionSort("title");
     vi.mocked(scanDiscovery).mockResolvedValue(makeScanResult(0));
 
     await runScan();
 
-    expect(expandedKeysFor("project").has("a")).toBe(true);
     expect(sessionSortField.value).toBe("title");
     expect(sessionSortDirection.value).toBe("asc");
-  });
-
-  it("grouping, expansion, sort, scope and the active page all survive a rescan", async () => {
-    setGrouping("folder");
-    toggleGroup("folder", "f1");
-    toggleGroupScope("folder", "f1");
-    setSessionSort("duration");
-    // S16a review: CLAUDE.md rule 9 states "`runScan()` never touches it"
-    // of `page`, and nothing pinned that. Non-default on purpose — asserting
-    // "overview" after a rescan that started on "overview" agrees with a
-    // bug that resets the page (LEARNINGS).
-    setPage("trend");
-    vi.mocked(scanDiscovery).mockResolvedValue(makeScanResult(0));
-
-    await runScan();
-
-    expect(grouping.value).toBe("folder");
-    expect(expandedKeysFor("folder").has("f1")).toBe(true);
-    expect(selectedGroupKey("folder")).toBe("f1");
-    expect(sessionSortField.value).toBe("duration");
-    expect(page.value).toBe("trend");
-    setPage("overview");
-  });
-});
-
-describe("expandedSessions / toggleSession / expandedSessionKeysFor", () => {
-  beforeEach(() => {
-    expandedSessions.value = new Set();
-  });
-
-  it("toggleSession expands and collapses one session", () => {
-    toggleSession("project", "sess1");
-    expect(expandedSessionKeysFor("project").has("sess1")).toBe(true);
-    toggleSession("project", "sess1");
-    expect(expandedSessionKeysFor("project").has("sess1")).toBe(false);
-  });
-
-  it("session expansion is tracked separately per grouping", () => {
-    toggleSession("project", "sess1");
-    expect(expandedSessionKeysFor("project").has("sess1")).toBe(true);
-    expect(expandedSessionKeysFor("folder").has("sess1")).toBe(false);
-  });
-
-  it("session expansion survives a rescan", async () => {
-    toggleSession("project", "sess1");
-    vi.mocked(scanDiscovery).mockResolvedValue(makeScanResult(0));
-
-    await runScan();
-
-    expect(expandedSessionKeysFor("project").has("sess1")).toBe(true);
   });
 });
 
@@ -404,6 +274,10 @@ describe("date range filter (S13 plan §4.7)", () => {
     vi.mocked(scanDiscovery).mockResolvedValue(makeScanResult(0));
     await runScan();
     vi.mocked(scanDiscovery).mockClear();
+  });
+
+  afterEach(() => {
+    clearRange();
   });
 
   it("changing the preset rebuilds the report without calling scanDiscovery again", () => {
@@ -421,7 +295,6 @@ describe("date range filter (S13 plan §4.7)", () => {
     setCustomDays("2026-03-01", "2026-01-01"); // "from" after "to"
 
     expect(rangeInvalid.value).toBe(true);
-    // "all" (ALL_TIME) was the last valid range before the invalid pair.
     expect(isAllTime(activeRange.value)).toBe(true);
     expect(isAllTime(report.value!.range)).toBe(true);
   });
@@ -450,7 +323,6 @@ describe("price signals (S15 plan §5.4)", () => {
 
     expect(priceTable.value.get(firstModel!)!.input).toBe(1_234_000);
 
-    // Round-trips through localStorage, independent of the live signal.
     const stored = JSON.parse(localStorage.getItem("claude3pcost.prices")!) as Record<
       string,
       Record<string, number>

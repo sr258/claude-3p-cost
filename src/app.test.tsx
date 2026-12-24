@@ -1,16 +1,18 @@
 /**
- * S16a §7.1: `app.tsx` had no unit test before this session. Covers the
- * page dispatch (only the active page's content renders) and the NFR-11
- * focus-on-navigation rule (plan §6.1), including its load-bearing guard:
- * focus must NOT move on first mount.
+ * S16c §7.1: `app.tsx`'s routing over the four locations (start, project,
+ * session, prices), the back-link rules (§4.5), the missing/ambiguous/
+ * empty-period states (§4.3, §4.4), and the NFR-11 focus-on-navigation rule.
  *
  * `services/filesystem.js`, `services/discovery.js` and `services/scan.js`
  * are mocked at the module boundary, exactly as in `state/app-state.test.ts`
  * — `App`'s mount effect calls `runScan()`, which must not touch a real
- * filesystem here.
+ * filesystem here, and the scan mock never settles (LEARNINGS: a test file
+ * that renders the whole app inherits every child's async side effects).
  */
 import { render, screen, waitFor } from "@testing-library/preact";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { vi } from "vitest";
+import { act } from "preact/test-utils";
 
 vi.mock("./services/filesystem.js", () => ({
   createFileSystem: vi.fn(async () => ({ kind: "fake" }) as never),
@@ -26,19 +28,13 @@ vi.mock("./services/discovery.js", () => ({
     problems: [],
   })),
 }));
-// Deliberately never resolves: `App`'s mount effect fires `runScan()`
-// fire-and-forget, and a resolving mock would eventually overwrite the
-// fixture `report`/`scanState` this file sets directly — asynchronously,
-// landing at an unpredictable point in a LATER test (signals are module-
-// level, shared across tests). Since nothing here awaits `runScan()`,
-// there is no need for it to ever settle.
 vi.mock("./services/scan.js", () => ({
   scanDiscovery: vi.fn(() => new Promise(() => {})),
 }));
 
 import { App } from "./app.js";
-import { tPlural } from "./i18n/index.js";
-import { ALL_TIME } from "./model/date-range.js";
+import { t, tNumber } from "./i18n/index.js";
+import { ALL_TIME, type DateRange } from "./model/date-range.js";
 import { EMPTY_MODEL_BREAKDOWN, EMPTY_TOTALS } from "./model/totals.js";
 import type { GroupRow, Report, SessionRow } from "./model/report-types.js";
 import * as appState from "./state/app-state.js";
@@ -51,7 +47,10 @@ function makeSession(overrides: Partial<SessionRow> = {}): SessionRow {
     hasManifest: true,
     isArchived: false,
     isStarred: false,
-    project: { kind: "none" },
+    // Matches the default group's key ("p1") so a session's LIVE project
+    // (§4.5) agrees with the group it is fixtured under, unless a test
+    // deliberately overrides it to exercise the "live wins over carried" rule.
+    project: { kind: "named", spaceId: "p1", name: "Project One" },
     folder: { kind: "none" },
     model: null,
     openRequests: 0,
@@ -72,7 +71,7 @@ function makeGroup(overrides: Partial<GroupRow> = {}): GroupRow {
   const sessions = overrides.sessions ?? [makeSession()];
   return {
     key: "p1",
-    label: { kind: "project", project: { kind: "none" } },
+    label: { kind: "project", project: { kind: "named", spaceId: "p1", name: "Project One" } },
     sessions,
     sessionCount: sessions.length,
     totals: EMPTY_TOTALS,
@@ -87,7 +86,7 @@ function makeReport(overrides: Partial<Report> = {}): Report {
   return {
     sessions: group.sessions,
     projectGroups: [group],
-    folderGroups: [group],
+    folderGroups: [],
     totals: EMPTY_TOTALS,
     models: EMPTY_MODEL_BREAKDOWN,
     byDay: [],
@@ -106,18 +105,32 @@ function makeReport(overrides: Partial<Report> = {}): Report {
   };
 }
 
+/**
+ * `App`'s mount effect fires `runScan()`, which sets `scanState` to
+ * "scanning" synchronously as its first statement — before this helper can
+ * do anything about it. The mocked `scanDiscovery` never settles (so a
+ * leftover scan cannot leak state into another test), so a test that needs
+ * the "not scanning" branches must force `scanState` back to "done" AFTER
+ * mount and flush the resulting re-render through `act`, which — unlike a
+ * raw signal write — flushes Preact's scheduled update synchronously.
+ */
+function renderDone() {
+  const result = render(<App />);
+  act(() => {
+    appState.scanState.value = "done";
+  });
+  return result;
+}
+
 function resetSignals(): void {
   appState.locale.value = "en";
   appState.report.value = makeReport();
   appState.scanState.value = "done";
-  appState.page.value = "overview";
-  appState.grouping.value = "project";
-  appState.selectedGroups.value = { project: null, folder: null };
-  appState.expandedGroups.value = new Set();
-  appState.expandedSessions.value = new Set();
+  appState.openStart();
+  appState.setRangePreset("all");
 }
 
-describe("App", () => {
+describe("App — routing (S16c)", () => {
   beforeEach(() => {
     resetSignals();
   });
@@ -126,82 +139,255 @@ describe("App", () => {
     resetSignals();
   });
 
-  it("renders only the active page's content", () => {
-    appState.page.value = "models";
+  it("clicking a project row opens that project's page", () => {
     render(<App />);
-    expect(screen.getByTestId("app-nav")).toBeTruthy();
-    expect(screen.getByTestId("model-panel")).toBeTruthy();
-    expect(screen.queryByTestId("overview-table")).toBeNull();
-    expect(screen.queryByTestId("trend-table")).toBeNull();
-    expect(screen.queryByTestId("price-table-editor")).toBeNull();
+    screen.getByTestId("group-open").click();
+    expect(appState.page.value).toEqual({ kind: "project", projectKey: "p1" });
   });
 
-  it("does not move focus on first mount", () => {
+  it("clicking a session row opens that session's page", () => {
+    appState.openProject("p1");
     render(<App />);
-    const heading = screen.getByTestId("page-heading");
-    expect(document.activeElement).not.toBe(heading);
+    screen.getByTestId("session-open").click();
+    expect(appState.page.value).toEqual({ kind: "session", sessionId: "sess1", projectKey: "p1" });
   });
 
-  it("moves focus to the page heading after a navigation", async () => {
-    // `useEffect` (unlike `useLayoutEffect`) runs on a deferred schedule
-    // (`requestAnimationFrame`/`setTimeout` in Preact's hooks), so the DOM
-    // re-render from the click is synchronous but the focus side effect is
-    // not — `waitFor` polls until it lands, rather than asserting on the
-    // same tick.
+  it("the project page's back link returns to the start page", () => {
+    appState.openProject("p1");
+    render(<App />);
+    screen.getByTestId("back-link").click();
+    expect(appState.page.value).toEqual({ kind: "start" });
+  });
+
+  it("the session page's back link returns to the project it was opened from", () => {
+    appState.openSession("sess1", "p1");
+    render(<App />);
+    screen.getByTestId("back-link").click();
+    expect(appState.page.value).toEqual({ kind: "project", projectKey: "p1" });
+  });
+
+  it("back from a session opens its project page on the list tab", () => {
+    appState.openSession("sess1", "p1");
+    appState.setReportTab("models");
+    render(<App />);
+    screen.getByTestId("back-link").click();
+    expect(appState.reportTab.value).toBe("list");
+  });
+
+  it("focus moves to the new page's heading on navigation and not on first mount", async () => {
     render(<App />);
     expect(document.activeElement).not.toBe(screen.getByTestId("page-heading"));
 
-    screen.getByTestId("nav-models").click();
+    screen.getByTestId("group-open").click();
 
     await waitFor(() => {
       expect(document.activeElement).toBe(screen.getByTestId("page-heading"));
     });
   });
 
-  it("renders the headline total on each report page and not on the prices page", () => {
-    for (const p of ["overview", "models", "trend"] as const) {
-      appState.page.value = p;
-      const { unmount } = render(<App />);
-      expect(screen.getByTestId("headline-total")).toBeTruthy();
-      unmount();
-    }
-
-    appState.page.value = "prices";
-    render(<App />);
-    expect(screen.queryByTestId("headline-total")).toBeNull();
+  it("a project page whose group is absent from the report shows the missing state and no cost figure", () => {
+    appState.openProject("does-not-exist");
+    renderDone();
+    expect(screen.getByTestId("page-missing")).toBeTruthy();
+    expect(screen.queryByTestId("headline-cost")).toBeNull();
   });
 
-  it("passes the report-wide session count when no scope is selected and the group's own count when one is", () => {
-    const groupA = makeGroup({
-      key: "a",
-      sessionCount: 2,
-      sessions: [makeSession({ sessionId: "s1" }), makeSession({ sessionId: "s2" })],
+  it("a session page whose session is absent shows the missing state and no cost figure", () => {
+    appState.openSession("does-not-exist", "p1");
+    renderDone();
+    expect(screen.getByTestId("page-missing")).toBeTruthy();
+    expect(screen.queryByTestId("headline-cost")).toBeNull();
+  });
+
+  it("an ambiguous session id shows the ambiguous state and no figures", () => {
+    const dup1 = makeSession({ sessionId: "dup" });
+    const dup2 = makeSession({ sessionId: "dup" });
+    const group = makeGroup({ sessions: [dup1, dup2], sessionCount: 2 });
+    appState.report.value = makeReport({
+      sessions: [dup1, dup2],
+      projectGroups: [group],
     });
-    const groupB = makeGroup({
-      key: "b",
-      sessionCount: 3,
+    appState.openSession("dup", "p1");
+    render(<App />);
+    expect(screen.getByTestId("page-missing").textContent).toBe(
+      t("session.ambiguous", { count: tNumber(2) }),
+    );
+    expect(screen.queryByTestId("headline-cost")).toBeNull();
+  });
+
+  it("the missing message is the all-time wording under ALL_TIME and the period wording under a bounded range", () => {
+    appState.openProject("does-not-exist");
+    const { unmount } = renderDone();
+    expect(screen.getByTestId("page-missing").textContent).toBe(t("project.missingAll"));
+    unmount();
+
+    const bounded: DateRange = {
+      fromMs: Date.UTC(2026, 0, 1),
+      toMs: Date.UTC(2026, 1, 1),
+    };
+    appState.report.value = makeReport({ range: bounded });
+    renderDone();
+    expect(screen.getByTestId("page-missing").textContent).not.toBe(t("project.missingAll"));
+  });
+
+  it("the session page's back link follows the session's current project, not the one it was opened from", () => {
+    const liveGroup = makeGroup({
+      key: "live-project",
+      label: { kind: "project", project: { kind: "named", spaceId: "live", name: "Live Project" } },
+      // The back-link key comes from the session's own `project` field
+      // (§4.5), not the group's label — so the fixture's spaceId has to
+      // match the group's key ("live-project") for findGroup to resolve it.
       sessions: [
-        makeSession({ sessionId: "s3" }),
-        makeSession({ sessionId: "s4" }),
-        makeSession({ sessionId: "s5" }),
+        makeSession({
+          project: { kind: "named", spaceId: "live-project", name: "Live Project" },
+        }),
       ],
     });
     appState.report.value = makeReport({
-      sessions: [...groupA.sessions, ...groupB.sessions],
-      projectGroups: [groupA, groupB],
-      folderGroups: [groupA, groupB],
+      sessions: liveGroup.sessions,
+      projectGroups: [liveGroup],
+    });
+    // Carried key says "old-project", but the session's live row belongs to
+    // "live-project" — the live lookup must win (§4.5).
+    appState.openSession("sess1", "old-project");
+    render(<App />);
+    screen.getByTestId("back-link").click();
+    expect(appState.page.value).toEqual({ kind: "project", projectKey: "live-project" });
+  });
+
+  it("the back link falls back to the carried project key when the session is gone", () => {
+    appState.openSession("does-not-exist", "p1");
+    render(<App />);
+    screen.getByTestId("back-link").click();
+    expect(appState.page.value).toEqual({ kind: "project", projectKey: "p1" });
+  });
+
+  it("the back link is named generically when its target project is absent from the report", () => {
+    appState.openSession("does-not-exist", "does-not-exist-either");
+    render(<App />);
+    expect(screen.getByTestId("back-link").textContent).toBe(
+      t("nav.backToProject", { name: t("project.heading") }),
+    );
+  });
+
+  it("a project page shows the empty state, not the missing state, before the first report exists", () => {
+    appState.report.value = null;
+    appState.openProject("p1");
+    render(<App />);
+    expect(screen.getByTestId("empty-state")).toBeTruthy();
+    expect(screen.queryByTestId("page-missing")).toBeNull();
+  });
+
+  it("a project page shows the empty state, not the missing state, when the scan finished with no groups and nothing was excluded", () => {
+    appState.report.value = makeReport({ projectGroups: [], sessions: [] });
+    appState.openProject("p1");
+    render(<App />);
+    expect(screen.getByTestId("empty-state")).toBeTruthy();
+    expect(screen.queryByTestId("page-missing")).toBeNull();
+  });
+
+  it("a rescan does not show the missing state for an open project the partial report has not reached yet", () => {
+    appState.scanState.value = "scanning";
+    appState.report.value = makeReport({ projectGroups: [], sessions: [] }); // partial, not yet containing p1
+    // Not emptyPeriod (ALL_TIME), so it would fall into EmptyState normally,
+    // but with a group that is simply not loaded yet under a bounded range
+    // we expect the scanning view, never the missing sentence.
+    const bounded: DateRange = { fromMs: Date.UTC(2026, 0, 1), toMs: Date.UTC(2026, 1, 1) };
+    appState.report.value = makeReport({
+      projectGroups: [],
+      sessions: [],
+      range: bounded,
+      excluded: { sessions: 1, requests: 1, costMicroUsd: 0, undatedRequests: 0 },
+    });
+    appState.openProject("p1");
+    render(<App />);
+    expect(screen.queryByTestId("page-missing")).toBeNull();
+    expect(screen.getByTestId("scan-running")).toBeTruthy();
+  });
+
+  it("an empty bounded period keeps the start page's heading and period control and shows one sentence instead of a figure", () => {
+    const bounded: DateRange = { fromMs: Date.UTC(2026, 0, 1), toMs: Date.UTC(2026, 1, 1) };
+    appState.report.value = makeReport({
+      projectGroups: [],
+      sessions: [],
+      range: bounded,
+      excluded: { sessions: 1, requests: 1, costMicroUsd: 0, undatedRequests: 0 },
+    });
+    renderDone();
+    expect(screen.getByTestId("page-heading")).toBeTruthy();
+    expect(screen.getByTestId("context-bar")).toBeTruthy();
+    expect(screen.getByTestId("page-empty-period")).toBeTruthy();
+    expect(screen.queryByTestId("headline-cost")).toBeNull();
+  });
+
+  it("an empty bounded period shows the missing state on a project page and on a session page", () => {
+    const bounded: DateRange = { fromMs: Date.UTC(2026, 0, 1), toMs: Date.UTC(2026, 1, 1) };
+    appState.report.value = makeReport({
+      projectGroups: [],
+      sessions: [],
+      range: bounded,
+      excluded: { sessions: 1, requests: 1, costMicroUsd: 0, undatedRequests: 0 },
+    });
+    appState.openProject("p1");
+    const { unmount } = renderDone();
+    expect(screen.getByTestId("page-missing")).toBeTruthy();
+    unmount();
+
+    appState.openSession("sess1", "p1");
+    renderDone();
+    expect(screen.getByTestId("page-missing")).toBeTruthy();
+  });
+
+  it("a bounded period over genuinely empty data shows the empty state, not the empty-period sentence", () => {
+    const bounded: DateRange = { fromMs: Date.UTC(2026, 0, 1), toMs: Date.UTC(2026, 1, 1) };
+    appState.report.value = makeReport({
+      projectGroups: [],
+      sessions: [],
+      range: bounded,
+      excluded: { sessions: 0, requests: 0, costMicroUsd: 0, undatedRequests: 0 },
+    });
+    render(<App />);
+    expect(screen.getByTestId("empty-state")).toBeTruthy();
+    expect(screen.queryByTestId("page-empty-period")).toBeNull();
+  });
+
+  it("a project with zero cost but a session shows its page, not the missing state", () => {
+    const group = makeGroup({ totals: EMPTY_TOTALS });
+    appState.report.value = makeReport({ sessions: group.sessions, projectGroups: [group] });
+    appState.openProject("p1");
+    render(<App />);
+    expect(screen.queryByTestId("page-missing")).toBeNull();
+    expect(screen.getByTestId("headline-cost")).toBeTruthy();
+  });
+
+  it("a session with zero cost shows its page, not the missing state", () => {
+    const session = makeSession({ sessionId: "sess1", totals: EMPTY_TOTALS });
+    const group = makeGroup({ sessions: [session] });
+    appState.report.value = makeReport({ sessions: [session], projectGroups: [group] });
+    appState.openSession("sess1", "p1");
+    render(<App />);
+    expect(screen.queryByTestId("page-missing")).toBeNull();
+    expect(screen.getByTestId("headline-cost")).toBeTruthy();
+  });
+
+  it("the project page's figures come from the group and the start page's from the report", () => {
+    const groupA = makeGroup({
+      key: "a",
+      sessionCount: 2,
+      totals: { ...EMPTY_TOTALS, costMicroUsd: 1_000_000 },
+    });
+    appState.report.value = makeReport({
+      sessions: groupA.sessions,
+      projectGroups: [groupA],
+      totals: { ...EMPTY_TOTALS, costMicroUsd: 999_000_000 },
     });
 
     const { unmount } = render(<App />);
-    expect(screen.getByTestId("headline-sessions").textContent).toBe(
-      tPlural("scan.sessionCount", 5),
-    );
+    expect(screen.getByTestId("headline-cost").textContent).toContain("999.00");
     unmount();
 
-    appState.selectedGroups.value = { project: "a", folder: null };
+    appState.openProject("a");
     render(<App />);
-    expect(screen.getByTestId("headline-sessions").textContent).toBe(
-      tPlural("scan.sessionCount", 2),
-    );
+    expect(screen.getByTestId("headline-cost").textContent).toContain("1.00");
   });
 });

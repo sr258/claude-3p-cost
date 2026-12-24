@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { t } from "../i18n/index.js";
 import { locale } from "../state/app-state.js";
 import { EMPTY_MODEL_BREAKDOWN, EMPTY_TOTALS } from "../model/totals.js";
-import type { CostTotals, GroupRow, SessionRow } from "../model/report-types.js";
+import type { CostTotals, GroupRow } from "../model/report-types.js";
 import { OverviewTable, type OverviewTableProps } from "./overview-table.js";
 import { formatCurrency, formatNumber } from "../i18n/format.js";
 import type { Recomputation } from "../model/recompute.js";
@@ -23,55 +23,16 @@ function groupRow(partial: Partial<GroupRow> & Pick<GroupRow, "key" | "label">):
   };
 }
 
-function sessionRow(partial: Partial<SessionRow> & Pick<SessionRow, "sessionId">): SessionRow {
-  return {
-    sourceId: partial.sessionId,
-    title: "",
-    hasManifest: true,
-    isArchived: false,
-    isStarred: false,
-    project: { kind: "none" },
-    folder: { kind: "none" },
-    model: null,
-    openRequests: 0,
-    firstTimestamp: null,
-    lastTimestamp: null,
-    lastActivityAt: null,
-    totals: EMPTY_TOTALS,
-    models: EMPTY_MODEL_BREAKDOWN,
-    requests: [],
-    toolUses: [],
-    excludedRequests: 0,
-    isPartial: false,
-    ...partial,
-  };
-}
-
-const NOOP_TOGGLE = () => {};
-const NOOP_SORT = () => {};
-const NOOP_SELECT = () => {};
-const NOOP_TOGGLE_SESSION = () => {};
-const EMPTY_EXPANDED = new Set<string>();
+const NOOP_OPEN = () => {};
 
 function defaultProps(overrides: Partial<OverviewTableProps> = {}): OverviewTableProps {
   return {
     groups: [],
     totals: EMPTY_TOTALS,
-    expandedKeys: new Set(),
-    sortField: "cost",
-    sortDirection: "desc",
-    onToggle: NOOP_TOGGLE,
-    onSort: NOOP_SORT,
-    grouping: "project",
-    selectedKey: null,
-    onSelect: NOOP_SELECT,
-    expandedSessionKeys: EMPTY_EXPANDED,
-    onToggleSession: NOOP_TOGGLE_SESSION,
-    rangeActive: false,
+    onOpen: NOOP_OPEN,
     ownPricesConfigured: false,
     groupRecomputations: null,
     totalRecomputation: null,
-    sessionRecomputations: null,
     totalSessions: 0,
     ...overrides,
   };
@@ -115,8 +76,6 @@ describe("OverviewTable", () => {
     render(<OverviewTable {...defaultProps({ groups })} />);
 
     const row = screen.getAllByTestId("group-row")[0]!;
-    // The project cell is a `<th scope="row">` (plan §6.4), so it is counted
-    // by test id rather than by the "cell" role, which it no longer carries.
     expect(within(row).getByTestId("cell-project")).toBeTruthy();
     expect(within(row).getByTestId("cell-group-sessions")).toBeTruthy();
     expect(within(row).getByTestId("cell-requests")).toBeTruthy();
@@ -133,7 +92,6 @@ describe("OverviewTable", () => {
         totals: totalsOf({ costMicroUsd: 1_000_000, requests: 1 }),
       }),
     ];
-    // Deliberately different from the sum of the visible rows.
     const totals = totalsOf({ costMicroUsd: 999_000_000, requests: 999 });
 
     render(<OverviewTable {...defaultProps({ groups, totals })} />);
@@ -144,9 +102,6 @@ describe("OverviewTable", () => {
   });
 
   it("renders the footer session count from the totalSessions prop, not a sum of the group rows", () => {
-    // Engineered so the wrong rule (summing groups' sessionCount) yields a
-    // DIFFERENT number from the right one: groups sum to 5, prop says 7
-    // (LEARNINGS: a "sums to N" invariant over one array is a tautology).
     const groups: GroupRow[] = [
       groupRow({
         key: "a",
@@ -177,12 +132,12 @@ describe("OverviewTable", () => {
 
     locale.value = "de";
     const { unmount } = render(<OverviewTable {...defaultProps({ groups })} />);
-    expect(screen.getAllByTestId("cell-cost")[0]!.textContent).toBe("1.413,58 USD");
+    expect(screen.getAllByTestId("cell-cost")[0]!.textContent).toBe(formatCurrency("de", 1413.58));
     unmount();
 
     locale.value = "en";
     render(<OverviewTable {...defaultProps({ groups })} />);
-    expect(screen.getAllByTestId("cell-cost")[0]!.textContent).toBe("1,413.58 USD");
+    expect(screen.getAllByTestId("cell-cost")[0]!.textContent).toBe(formatCurrency("en", 1413.58));
   });
 
   it("renders a group with zero sessions without crashing", () => {
@@ -220,40 +175,8 @@ describe("OverviewTable", () => {
     expect(enIds).toBe(deIds);
   });
 
-  it("a collapsed group renders no session table", () => {
-    const groups: GroupRow[] = [
-      groupRow({
-        key: "a",
-        label: { kind: "project", project: { kind: "named", spaceId: "a", name: "Alpha" } },
-        sessions: [sessionRow({ sessionId: "s1" })],
-      }),
-    ];
-
-    render(<OverviewTable {...defaultProps({ groups, expandedKeys: new Set() })} />);
-
-    expect(screen.queryByTestId("session-table")).toBeNull();
-    expect(screen.queryByTestId("session-panel-row")).toBeNull();
-  });
-
-  it("an expanded group renders its session table directly after its group row", () => {
-    const groups: GroupRow[] = [
-      groupRow({
-        key: "a",
-        label: { kind: "project", project: { kind: "named", spaceId: "a", name: "Alpha" } },
-        sessions: [sessionRow({ sessionId: "s1" })],
-      }),
-    ];
-
-    render(<OverviewTable {...defaultProps({ groups, expandedKeys: new Set(["a"]) })} />);
-
-    const table = screen.getByTestId("overview-table");
-    const rows = [...table.querySelectorAll("tbody > tr")];
-    expect(rows[0]!.getAttribute("data-testid")).toBe("group-row");
-    expect(rows[1]!.getAttribute("data-testid")).toBe("session-panel-row");
-    expect(within(rows[1] as HTMLElement).getByTestId("session-table")).toBeTruthy();
-  });
-
-  it("the disclosure button reflects the expansion state in aria-expanded", () => {
+  it("a row's open button calls onOpen with the group key (S16c §4.2)", () => {
+    const onOpen = vi.fn();
     const groups: GroupRow[] = [
       groupRow({
         key: "a",
@@ -261,230 +184,13 @@ describe("OverviewTable", () => {
       }),
     ];
 
-    const { unmount } = render(
-      <OverviewTable {...defaultProps({ groups, expandedKeys: new Set() })} />,
-    );
-    expect(screen.getByTestId("group-disclosure").getAttribute("aria-expanded")).toBe("false");
-    unmount();
+    render(<OverviewTable {...defaultProps({ groups, onOpen })} />);
+    screen.getByTestId("group-open").click();
 
-    render(<OverviewTable {...defaultProps({ groups, expandedKeys: new Set(["a"]) })} />);
-    expect(screen.getByTestId("group-disclosure").getAttribute("aria-expanded")).toBe("true");
+    expect(onOpen).toHaveBeenCalledWith("a");
   });
 
-  it("activating the disclosure calls onToggle with the group key", () => {
-    const onToggle = vi.fn();
-    const groups: GroupRow[] = [
-      groupRow({
-        key: "a",
-        label: { kind: "project", project: { kind: "named", spaceId: "a", name: "Alpha" } },
-      }),
-    ];
-
-    render(<OverviewTable {...defaultProps({ groups, onToggle })} />);
-    screen.getByTestId("group-disclosure").click();
-
-    expect(onToggle).toHaveBeenCalledWith("a");
-  });
-
-  it("two expanded groups render two session tables", () => {
-    const groups: GroupRow[] = [
-      groupRow({
-        key: "a",
-        label: { kind: "project", project: { kind: "named", spaceId: "a", name: "Alpha" } },
-        sessions: [sessionRow({ sessionId: "s1" })],
-      }),
-      groupRow({
-        key: "b",
-        label: { kind: "project", project: { kind: "named", spaceId: "b", name: "Beta" } },
-        sessions: [sessionRow({ sessionId: "s2" })],
-      }),
-    ];
-
-    render(<OverviewTable {...defaultProps({ groups, expandedKeys: new Set(["a", "b"]) })} />);
-
-    expect(screen.getAllByTestId("session-table")).toHaveLength(2);
-  });
-
-  it("the first column header follows the grouping prop", () => {
-    // Expected strings come from the catalogue, never quoted here: a quoted
-    // English label is the translated-text trap (LEARNINGS), and it would
-    // pass in one locale and fail in the other.
-    const { unmount } = render(<OverviewTable {...defaultProps({ grouping: "project" })} />);
-    const projectHeader = screen.getByTestId("overview-table").querySelector("thead th");
-    expect(projectHeader?.textContent).toBe(t("overview.columnProject"));
-    unmount();
-
-    render(<OverviewTable {...defaultProps({ grouping: "folder" })} />);
-    const folderHeader = screen.getByTestId("overview-table").querySelector("thead th");
-    expect(folderHeader?.textContent).toBe(t("overview.columnFolder"));
-    // The two keys must genuinely differ, or the assertion above is vacuous.
-    expect(t("overview.columnFolder")).not.toBe(t("overview.columnProject"));
-  });
-
-  it("a folder group row renders a network-drive badge only on the network folder", () => {
-    const groups: GroupRow[] = [
-      groupRow({
-        key: "f1",
-        label: {
-          kind: "folder",
-          folder: {
-            kind: "folders",
-            key: "f1",
-            folders: [
-              { display: "local-src", path: "/home/me/local-src", kind: "local" },
-              { display: "share", path: "//nas/share", kind: "network-drive" },
-            ],
-          },
-        },
-      }),
-    ];
-
-    render(<OverviewTable {...defaultProps({ groups, grouping: "folder" })} />);
-
-    expect(screen.getAllByTestId("network-drive-badge")).toHaveLength(1);
-  });
-
-  it("a folder group row carries the full path as hover text and never as visible text", () => {
-    const groups: GroupRow[] = [
-      groupRow({
-        key: "f1",
-        label: {
-          kind: "folder",
-          folder: {
-            kind: "folders",
-            key: "f1",
-            folders: [{ display: "src", path: "/home/me/projects/src", kind: "local" }],
-          },
-        },
-      }),
-    ];
-
-    render(<OverviewTable {...defaultProps({ groups, grouping: "folder" })} />);
-
-    const part = screen.getByTestId("folder-part");
-    expect(part.textContent).toBe("src");
-    expect(part.getAttribute("title")).toBe("/home/me/projects/src");
-    expect(screen.queryByText("/home/me/projects/src")).toBeNull();
-  });
-
-  // S16b plan §4.5: this is a DELIBERATE, documented exception to the D4
-  // pass — a `visually-hidden` copy would put the full path into
-  // `textContent`, exactly the surface an export or clipboard copy reads
-  // (NFR-6). A later session "completing" D4 over this title must not add
-  // one; this test fails if it does.
-  it("keeps the folder path in the title attribute only, with no visually-hidden copy", () => {
-    const groups: GroupRow[] = [
-      groupRow({
-        key: "f1",
-        label: {
-          kind: "folder",
-          folder: {
-            kind: "folders",
-            key: "f1",
-            folders: [{ display: "src", path: "/home/me/projects/src", kind: "local" }],
-          },
-        },
-      }),
-    ];
-
-    render(<OverviewTable {...defaultProps({ groups, grouping: "folder" })} />);
-
-    const part = screen.getByTestId("folder-part");
-    expect(part.getAttribute("title")).toBe("/home/me/projects/src");
-    expect(part.querySelector(".visually-hidden")).toBeNull();
-    expect(screen.getByTestId("overview-table").textContent).not.toContain("/home/me/projects/src");
-  });
-
-  it("the scope control reflects selection in aria-pressed, not by row colour alone", () => {
-    const groups: GroupRow[] = [
-      groupRow({
-        key: "a",
-        label: { kind: "project", project: { kind: "named", spaceId: "a", name: "Alpha" } },
-      }),
-    ];
-
-    const { unmount } = render(<OverviewTable {...defaultProps({ groups, selectedKey: null })} />);
-    expect(screen.getByTestId("scope-select").getAttribute("aria-pressed")).toBe("false");
-    expect(screen.getByTestId("group-row").getAttribute("data-selected")).toBe("false");
-    unmount();
-
-    render(<OverviewTable {...defaultProps({ groups, selectedKey: "a" })} />);
-    expect(screen.getByTestId("scope-select").getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByTestId("group-row").getAttribute("data-selected")).toBe("true");
-  });
-
-  it("activating the scope control calls onSelect with the group key", () => {
-    const onSelect = vi.fn();
-    const groups: GroupRow[] = [
-      groupRow({
-        key: "a",
-        label: { kind: "project", project: { kind: "named", spaceId: "a", name: "Alpha" } },
-      }),
-    ];
-
-    render(<OverviewTable {...defaultProps({ groups, onSelect })} />);
-    screen.getByTestId("scope-select").click();
-
-    expect(onSelect).toHaveBeenCalledWith("a");
-  });
-
-  it("expands when the disclosure is activated", () => {
-    // The positive control for the negative test below: without this,
-    // `hasAttribute("onclick")` or an absent-callback assertion would be
-    // vacuous in Preact — JSX handlers attach via addEventListener and never
-    // produce a content attribute (LEARNINGS).
-    const onToggle = vi.fn();
-    const groups: GroupRow[] = [
-      groupRow({
-        key: "a",
-        label: { kind: "project", project: { kind: "named", spaceId: "a", name: "Alpha" } },
-      }),
-    ];
-
-    render(<OverviewTable {...defaultProps({ groups, onToggle })} />);
-    screen.getByTestId("group-disclosure").click();
-    expect(onToggle).toHaveBeenCalledWith("a");
-  });
-
-  it("does not expand when a non-disclosure cell is clicked", () => {
-    // S16a §6.4: the `<tr onClick>` and its `closest("button")` guard are
-    // gone — the disclosure button is now the only thing that expands a
-    // group. Clicking the cost cell must call neither onToggle nor render a
-    // session table. Paired with the positive control above.
-    const onToggle = vi.fn();
-    const groups: GroupRow[] = [
-      groupRow({
-        key: "a",
-        label: { kind: "project", project: { kind: "named", spaceId: "a", name: "Alpha" } },
-        sessions: [sessionRow({ sessionId: "s1" })],
-      }),
-    ];
-
-    render(<OverviewTable {...defaultProps({ groups, onToggle })} />);
-    within(screen.getByTestId("group-row")).getByTestId("cell-cost").click();
-    expect(onToggle).not.toHaveBeenCalled();
-    expect(screen.queryByTestId("session-table")).toBeNull();
-  });
-
-  it("clicking the scope control does not toggle expansion", () => {
-    const onToggle = vi.fn();
-    const groups: GroupRow[] = [
-      groupRow({
-        key: "a",
-        label: { kind: "project", project: { kind: "named", spaceId: "a", name: "Alpha" } },
-      }),
-    ];
-
-    render(<OverviewTable {...defaultProps({ groups, onToggle })} />);
-    screen.getByTestId("scope-select").click();
-    expect(onToggle).not.toHaveBeenCalled();
-
-    // Positive control: activating the disclosure DOES toggle.
-    screen.getByTestId("group-disclosure").click();
-    expect(onToggle).toHaveBeenCalledWith("a");
-  });
-
-  it("labels the scope control with visible text as well as an aria-label", () => {
+  it("no row renders a disclosure or a scope control", () => {
     const groups: GroupRow[] = [
       groupRow({
         key: "a",
@@ -493,42 +199,44 @@ describe("OverviewTable", () => {
     ];
 
     render(<OverviewTable {...defaultProps({ groups })} />);
-    const control = screen.getByTestId("scope-select");
-    expect(control.textContent).toContain(t("scope.rowButton"));
-    expect(control.getAttribute("aria-label")).toBe(t("models.selectScope", { name: "Alpha" }));
+
+    expect(screen.queryByTestId("group-disclosure")).toBeNull();
+    expect(screen.queryByTestId("scope-select")).toBeNull();
+    expect(screen.queryByTestId("session-table")).toBeNull();
   });
 
-  it("the expanded panel wraps the session table in a scroll container", () => {
+  it("the row's open button carries the row-overlay class", () => {
     const groups: GroupRow[] = [
       groupRow({
         key: "a",
         label: { kind: "project", project: { kind: "named", spaceId: "a", name: "Alpha" } },
-        sessions: [sessionRow({ sessionId: "s1" })],
       }),
     ];
 
-    render(<OverviewTable {...defaultProps({ groups, expandedKeys: new Set(["a"]) })} />);
+    render(<OverviewTable {...defaultProps({ groups })} />);
 
-    const scroll = screen.getByTestId("session-table-scroll");
-    expect(within(scroll).getByTestId("session-table")).toBeTruthy();
+    expect(screen.getByTestId("group-open").className).toContain("c3p-btn--row");
   });
 
-  it("the total row is still the totals prop, not a re-sum of visible rows", () => {
+  it("the open button has no aria-label, so its name comes from its content", () => {
     const groups: GroupRow[] = [
       groupRow({
         key: "a",
         label: { kind: "project", project: { kind: "named", spaceId: "a", name: "Alpha" } },
-        sessionCount: 1,
-        sessions: [sessionRow({ sessionId: "s1" })],
-        totals: totalsOf({ costMicroUsd: 1_000_000, requests: 1 }),
       }),
     ];
-    const totals = totalsOf({ costMicroUsd: 999_000_000, requests: 999 });
 
-    render(<OverviewTable {...defaultProps({ groups, totals, expandedKeys: new Set(["a"]) })} />);
+    render(<OverviewTable {...defaultProps({ groups })} />);
 
-    const totalRow = screen.getByTestId("total-row");
-    expect(within(totalRow).getByTestId("cell-cost").textContent).toContain("999.00");
+    const button = screen.getByTestId("group-open");
+    expect(button.hasAttribute("aria-label")).toBe(false);
+    expect(button.textContent).toContain("Alpha");
+  });
+
+  it("the header shows the project column (folder grouping is gone from the UI)", () => {
+    render(<OverviewTable {...defaultProps()} />);
+    const projectHeader = screen.getByTestId("overview-table").querySelector("thead th");
+    expect(projectHeader?.textContent).toBe(t("overview.columnProject"));
   });
 
   it("a group with partial sessions shows the roll-up count", () => {
@@ -681,10 +389,8 @@ describe("OverviewTable — dual cost display (S16)", () => {
       />,
     );
     const marks = screen.getAllByTestId("cell-cost-own-partial");
-    // Only the group with an exclusion is marked — a group with none is not.
     expect(marks).toHaveLength(1);
     expect(marks[0]!.getAttribute("data-excluded-sessions")).toBe("1");
-    // The figure itself is still shown; the marker adds to it, never replaces it.
     const cell = screen.getAllByTestId("cell-cost-own")[0]!;
     expect(cell.textContent).toContain(formatCurrency("en", 0.9));
   });
@@ -767,7 +473,6 @@ describe("OverviewTable — dual cost display (S16)", () => {
       <OverviewTable
         {...defaultProps({
           groups,
-          expandedKeys: new Set(["a"]),
           ownPricesConfigured: true,
           groupRecomputations: new Map([["a", recomputation()]]),
           totalRecomputation: recomputation(),
@@ -777,7 +482,6 @@ describe("OverviewTable — dual cost display (S16)", () => {
     const headerCells = screen
       .getByTestId("overview-table")
       .querySelectorAll(":scope > thead > tr > th");
-    // project + sessions + requests + cost(list) + cost(own) + duration.
     expect(headerCells.length).toBe(6);
   });
 
@@ -812,11 +516,6 @@ describe("OverviewTable — dual cost display (S16)", () => {
       groupRow({
         key: "a",
         label: { kind: "project", project: { kind: "named", spaceId: "a", name: "Alpha" } },
-        // Four digits on purpose: `tNumber(1234)` is "1,234" under `en` and
-        // `String(1234)` is "1234", so this fixture separates the two
-        // (LEARNINGS: `String(n)` inside a `t()` placeholder passes lint,
-        // type-check and the whole suite). With a one-digit count the
-        // assertion below could not tell the defect from the fix.
         sessionCount: 1234,
       }),
     ];
@@ -843,8 +542,6 @@ describe("OverviewTable — dual cost display (S16)", () => {
         total: formatNumber("en", 1234),
       }),
     );
-    // The `String(n)` defect in the shape LEARNINGS predicts: an unformatted
-    // "1234" must not appear anywhere in the alternative.
     expect(hidden?.textContent).not.toContain("1234");
   });
 });

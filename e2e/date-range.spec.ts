@@ -35,11 +35,12 @@ async function applyMarchCustomRange(page: Page): Promise<void> {
   await page.getByTestId("range-to").press("Tab");
 }
 
+// S16c: a project row opens its own page instead of expanding in place.
 async function expandDateRangeGroup(page: Page) {
   const groupRow = page.locator(
     `[data-testid="group-row"][data-group-key="${DATE_RANGE_SPACE_ID}"]`,
   );
-  await groupRow.getByTestId("group-disclosure").click();
+  await groupRow.getByTestId("group-open").click();
   return groupRow;
 }
 

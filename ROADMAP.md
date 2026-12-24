@@ -71,7 +71,7 @@ introduced. E2E coverage grows with the app; it is never a phase at the end.
 | S16a | ✅ UI/UX: navigation shell and scope | US-2.2 (amended), US-2.3, US-2.4, US-5.1, US-5.2, NFR-11 | S16 |
 | S16b | ✅ UI/UX: visual system | NFR-11, NFR-7 | S16a |
 | **Phase 6b — Simplified UI** ||||
-| S16c | Pages instead of scope | US-2.1, US-2.2, US-2.3, US-2.4 | S16b |
+| S16c | ✅ Pages instead of scope | US-2.1, US-2.2, US-2.3, US-2.4 | S16b |
 | S16d | Settings page | US-1.1, US-4.1, US-4.2, NFR-3 (display), NFR-7 | S16c |
 | S16e | Start and project pages: period menu, chart, lists | US-1.5, US-2.1, US-2.2, US-3.3, US-5.1, US-5.2 | S16d |
 | S16f | Session page and removal of cut features | US-3.1, US-3.2 (withdrawn), US-4.3 (withdrawn) | S16e |
@@ -529,6 +529,11 @@ the translation keys, styles and tests of what it removes. Before deleting a
 test, check which property it guarded and whether that property still exists.
 
 ### S16c — Pages instead of scope
+
+**Status. Done 2026-12-24.** Plan: `docs/plans/S16c-pages-instead-of-scope.md`.
+Not verified in Safari/WebKit. Left for S16d: when a rescan finds no data at all
+while a project or session is open, the page has no back link and the navigation
+bar is the only way back, so removing that bar has to provide one.
 
 **Goal.** Where the user is decides what the figures cover.
 

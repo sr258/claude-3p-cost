@@ -381,7 +381,7 @@ describe("recomputeSession / recomputeBreakdown", () => {
 });
 
 describe("recomputeReport", () => {
-  it("builds a per-session and per-group map without touching sessions outside their own scope", () => {
+  it("builds a per-session and per-project-group map without touching sessions outside their own scope", () => {
     const model = modelTotal({ model: "model-a", inputTokens: 100, costMicroUsd: 500 });
     const session = sessionRow([model], { sessionId: "s1" });
     const projectGroup = {
@@ -422,7 +422,73 @@ describe("recomputeReport", () => {
     expect(result.bySessionId.size).toBe(1);
     expect(result.bySessionId.get("s1")?.costMicroUsd).toBe(500);
     expect(result.byGroupKey.get("project-key")?.costMicroUsd).toBe(500);
-    expect(result.byGroupKey.get("folder-key")?.costMicroUsd).toBe(500);
+    // S16c §3.3: folder groups are no longer keyed at all — nothing reads
+    // folder group keys after this session, and the fix for the
+    // `"\u0000none"` collision IS not populating them.
+    expect(result.byGroupKey.has("folder-key")).toBe(false);
+  });
+
+  it("byGroupKey's no-project entry is the no-project group's recomputation, not the no-folder group's", () => {
+    // S16c §3.3 (a live bug fixed here): `projectKey({kind:"none"})` and
+    // `NO_FOLDER_KEY` are BOTH the string "\u0000none", so a loop that keys
+    // folder groups after project groups silently overwrites the no-project
+    // entry. Engineered so the two buckets hold DIFFERENT sessions, so a
+    // wrong implementation gives a different number here (LEARNINGS:
+    // verify by breaking the implementation).
+    const COLLIDING_KEY = "\u0000none";
+    // The recomputed figure is derived from TOKEN COUNTS × price, never from
+    // `ModelTotal.costMicroUsd` directly — so the two fixtures must differ in
+    // `inputTokens`, not merely in the listed cost, or the recomputation
+    // would agree on both buckets and the test could not separate them.
+    const noProjectModel = modelTotal({ model: "model-a", inputTokens: 100, costMicroUsd: 500 });
+    const noProjectSession = sessionRow([noProjectModel], { sessionId: "no-project-session" });
+    const noFolderModel = modelTotal({ model: "model-a", inputTokens: 1_800, costMicroUsd: 9_000 });
+    const noFolderSession = sessionRow([noFolderModel], { sessionId: "no-folder-session" });
+
+    const projectGroup = {
+      key: COLLIDING_KEY,
+      label: { kind: "project" as const, project: { kind: "none" as const } },
+      sessions: [noProjectSession],
+      sessionCount: 1,
+      totals: noProjectSession.totals,
+      models: noProjectSession.models,
+      partialSessions: 0,
+    };
+    const folderGroup = {
+      key: COLLIDING_KEY,
+      label: { kind: "folder" as const, folder: { kind: "none" as const } },
+      sessions: [noFolderSession],
+      sessionCount: 1,
+      totals: noFolderSession.totals,
+      models: noFolderSession.models,
+      partialSessions: 0,
+    };
+    const report: Report = {
+      sessions: [noProjectSession, noFolderSession],
+      projectGroups: [projectGroup],
+      folderGroups: [folderGroup],
+      totals: noProjectSession.totals,
+      models: noProjectSession.models,
+      byDay: [],
+      byMonth: [],
+      undated: { requests: 0, costMicroUsd: 0 },
+      gaps: {
+        sessionsWithoutManifest: 0,
+        costMicroUsdWithoutManifest: 0,
+        openRequests: 0,
+        archivedSessions: 0,
+      },
+      problems: [],
+      range: ALL_TIME,
+      excluded: { sessions: 0, requests: 0, costMicroUsd: 0, undatedRequests: 0 },
+    };
+
+    const result = recomputeReport(report, table({ "model-a": price() }));
+
+    // The no-project group's own figure (500), never the no-folder group's
+    // (9000) — which is exactly what a `folderGroups` loop running after
+    // the `projectGroups` loop would overwrite it with.
+    expect(result.byGroupKey.get(COLLIDING_KEY)?.costMicroUsd).toBe(500);
   });
 });
 
