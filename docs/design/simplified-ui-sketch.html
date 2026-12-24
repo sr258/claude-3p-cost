@@ -1,0 +1,737 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Claude3PCost redesign sketch</title>
+    <style>
+      body {
+        margin: 0;
+        background: var(--background, #fff);
+        font-family: -apple-system, "Segoe UI", system-ui, sans-serif;
+      }
+      .w {
+        --ink: #1a1a2e;
+        --soft: #5f6675;
+        --line: #e3e5ea;
+        --blue: #1676f3;
+        --blueink: #1565c0;
+        --tint: #eef4fd;
+        color-scheme: light;
+        background: #fff;
+        color: var(--ink);
+        border: 1px solid #cfd3da;
+        border-radius: var(--radius, 8px);
+        overflow: hidden;
+        font-size: 14px;
+        line-height: 1.45;
+      }
+      .w * {
+        box-sizing: border-box;
+      }
+      .w button,
+      .w input,
+      .w select {
+        font: inherit;
+        color: inherit;
+      }
+      .w button {
+        background: none;
+        border: 0;
+        padding: 0;
+        cursor: pointer;
+        text-align: left;
+      }
+      .w :focus-visible {
+        outline: 2px solid var(--blue);
+        outline-offset: 2px;
+        border-radius: 4px;
+      }
+      .tb {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        padding: 10px 20px;
+        border-bottom: 1px solid var(--line);
+        position: relative;
+        flex-wrap: wrap;
+      }
+      .tb button,
+      .mini {
+        padding: 6px 10px !important;
+        border-radius: 6px;
+      }
+      .tb button:hover,
+      .mini:hover {
+        background: #f1f3f6;
+      }
+      .tb .per {
+        font-weight: 600;
+      }
+      .sp {
+        flex: 1;
+      }
+      .tb .q {
+        color: var(--soft);
+      }
+      .menu {
+        position: absolute;
+        top: 46px;
+        left: 20px;
+        background: #fff;
+        border: 1px solid #cfd3da;
+        border-radius: 8px;
+        box-shadow: 0 6px 20px rgba(20, 25, 40, 0.13);
+        padding: 4px;
+        z-index: 5;
+        min-width: 210px;
+      }
+      .menu button {
+        display: flex;
+        justify-content: space-between;
+        width: 100%;
+        gap: 20px;
+      }
+      .bd {
+        padding: 24px 28px 26px;
+        min-height: 440px;
+      }
+      .cr {
+        color: var(--blueink) !important;
+        margin: -6px 0 12px;
+        display: block;
+      }
+      .cr:hover {
+        text-decoration: underline;
+      }
+      h2 {
+        font-size: 17px;
+        margin: 0 0 2px;
+        font-weight: 600;
+      }
+      h3 {
+        font-size: 14px;
+        margin: 28px 0 8px;
+        font-weight: 600;
+      }
+      .big {
+        font-size: 40px;
+        font-weight: 650;
+        letter-spacing: -0.02em;
+        line-height: 1.15;
+      }
+      .big small {
+        font-size: 18px;
+        font-weight: 500;
+        letter-spacing: 0;
+        color: var(--soft);
+      }
+      .sub {
+        color: var(--soft);
+        margin-top: 4px;
+      }
+      .bud {
+        margin-top: 12px;
+        max-width: 340px;
+      }
+      .bud i {
+        display: block;
+        height: 6px;
+        border-radius: 3px;
+        background: #dfe9f8;
+        overflow: hidden;
+        margin-bottom: 5px;
+      }
+      .bud b {
+        display: block;
+        height: 100%;
+        background: var(--blue);
+      }
+      .bud.warn b {
+        background: #d98a12;
+      }
+      .bud.warn span {
+        color: #805800;
+      }
+      .ch {
+        margin: 24px 0 6px;
+        position: relative;
+      }
+      .bars {
+        display: flex;
+        align-items: flex-end;
+        gap: 2px;
+        height: 104px;
+        border-bottom: 1px solid #c9cdd5;
+      }
+      .bars div {
+        flex: 1;
+        height: 100%;
+        display: flex;
+        align-items: flex-end;
+        justify-content: center;
+      }
+      .bars div:hover {
+        background: #f1f3f6;
+      }
+      .bars u {
+        display: block;
+        width: 100%;
+        max-width: 26px;
+        background: var(--blue);
+        border-radius: 3px 3px 0 0;
+      }
+      .ax {
+        display: flex;
+        gap: 2px;
+        color: var(--soft);
+        font-size: 12px;
+        height: 20px;
+        padding-top: 3px;
+      }
+      .ax span {
+        flex: 1;
+        text-align: center;
+        white-space: nowrap;
+        min-width: 0;
+        display: flex;
+        justify-content: center;
+      }
+      .tip {
+        position: absolute;
+        top: -22px;
+        background: var(--ink);
+        color: #fff;
+        font-size: 12px;
+        padding: 3px 8px;
+        border-radius: 4px;
+        pointer-events: none;
+        white-space: nowrap;
+        transform: translateX(-50%);
+        display: none;
+      }
+      .tabs {
+        display: flex;
+        gap: 20px;
+        border-bottom: 1px solid var(--line);
+        margin-top: 20px;
+        align-items: baseline;
+      }
+      .tabs button {
+        padding: 8px 0;
+        color: var(--soft);
+        border-bottom: 2px solid transparent;
+        margin-bottom: -1px;
+      }
+      .tabs button[aria-selected="true"] {
+        color: var(--ink);
+        font-weight: 600;
+        border-color: var(--blue);
+      }
+      .tabs .so {
+        color: var(--soft);
+        font-size: 13px;
+        border: 0;
+      }
+      .r {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(50px, 22%) 104px 14px;
+        gap: 14px;
+        align-items: center;
+        width: calc(100% + 16px);
+        margin: 0 -8px;
+        padding: 10px 8px !important;
+        border-bottom: 1px solid var(--line) !important;
+      }
+      button.r:hover {
+        background: var(--tint);
+      }
+      .r .n {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .r .n small {
+        color: var(--soft);
+        font-size: 13px;
+        margin-left: 8px;
+      }
+      .r .n small.b {
+        display: block;
+        margin: 0;
+      }
+      .r .v {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+      .r .bar {
+        height: 8px;
+      }
+      .r .bar u {
+        display: block;
+        height: 8px;
+        background: var(--blue);
+        border-radius: 0 3px 3px 0;
+        min-width: 2px;
+      }
+      .r .go {
+        color: #9aa1ae;
+      }
+      .note {
+        color: var(--soft);
+        font-size: 13px;
+        margin-top: 16px;
+      }
+      .lnk {
+        color: var(--blueink) !important;
+        padding: 10px 0 !important;
+      }
+      .err {
+        color: #b3261e;
+      }
+      .set {
+        max-width: 660px;
+      }
+      .set section {
+        padding: 18px 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .set section:last-child {
+        border: 0;
+      }
+      .set h3 {
+        margin: 0 0 4px;
+      }
+      .set p {
+        margin: 0 0 10px;
+        color: var(--soft);
+      }
+      .set input:not([type="checkbox"]),
+      .set select,
+      .btn {
+        border: 1px solid #bcc2cc !important;
+        border-radius: 6px;
+        padding: 5px 9px !important;
+        background: #fff;
+      }
+      .set table {
+        border-collapse: collapse;
+        width: 100%;
+        font-variant-numeric: tabular-nums;
+      }
+      .set th {
+        font-weight: 500;
+        color: var(--soft);
+        font-size: 13px;
+        text-align: left;
+        padding: 4px 8px 4px 0;
+      }
+      .set td {
+        padding: 4px 8px 4px 0;
+        border-top: 1px solid var(--line);
+      }
+      .set td input {
+        width: 100%;
+        min-width: 52px;
+        max-width: 84px;
+      }
+      .set .ed input {
+        border-color: var(--blue) !important;
+        background: var(--tint);
+      }
+      .li {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        padding: 5px 0;
+      }
+      .li span {
+        flex: 1;
+      }
+      @media (max-width: 560px) {
+        .bd {
+          padding: 18px 16px;
+        }
+        .tb {
+          padding: 8px 10px;
+        }
+        .r {
+          grid-template-columns: minmax(0, 1fr) 92px 10px;
+          gap: 8px;
+        }
+        .r .bar {
+          display: none;
+        }
+        .big {
+          font-size: 32px;
+        }
+        .q.up {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="w" id="w"></div>
+    <script>
+      const START = "home";
+      let sd = 7;
+      const R = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+      const P = {
+        "Website relaunch": [
+          [
+            "Rewrite landing page copy",
+            "Migrate blog posts",
+            "Audit broken links",
+            "Accessibility review",
+            "Navigation prototype",
+            "Image compression script",
+            "Cookie banner wording",
+            "Contact form validation",
+            "Redirect map",
+            "Launch checklist",
+            "Fix print stylesheet",
+            "Compare hosting offers",
+          ],
+          1.5,
+        ],
+        "Contract review": [
+          [
+            "Compare supplier drafts",
+            "Summarise liability clauses",
+            "Termination terms table",
+            "Draft reply to counsel",
+            "Check annex numbering",
+            "Data processing addendum",
+            "Extract deadlines",
+            "Glossary of terms",
+          ],
+          1.25,
+        ],
+        "Quarterly report": [
+          [
+            "Consolidate spreadsheets",
+            "Chart variants for board",
+            "Executive summary",
+            "Variance explanations",
+            "Check footnotes",
+            "Slide outline",
+          ],
+          0.95,
+        ],
+        "Onboarding guide": [
+          ["First week schedule", "Tool access overview", "Rewrite FAQ", "Glossary for newcomers"],
+          0.45,
+        ],
+        "No project": [
+          [
+            "Rename photo archive",
+            "Meeting notes clean-up",
+            "Regex for log files",
+            "Travel plan",
+            "Untitled session",
+            "Translate leaflet",
+            "Compare two PDFs",
+            "Shell script help",
+          ],
+          0.6,
+        ],
+      };
+      const F = ["Documents", "Downloads", "scripts", "notes"];
+      const M = [
+        ["Opus 5 (1M context)", 0.86],
+        ["Opus 5", 0.86],
+        ["Sonnet 5", 0.9],
+        ["Haiku 4.5", 1],
+      ];
+      const TODAY = 24,
+        MN = ["August", "September"];
+      const S = [];
+      let k = 0;
+      for (const p in P)
+        for (const m of [0, 1])
+          P[p][0].forEach((t, i) => {
+            if (m == 0 && i % 3 == 1) return;
+            const d = 1 + Math.floor(R() * (m ? TODAY - 1 : 30)),
+              n = 1 + Math.floor(R() * 7),
+              big = R() < 0.18 ? 3 : 1,
+              mm = [0, 0, 1, 1, 2, 2, 2, 3][Math.floor(R() * 8)],
+              r = [];
+            let h = 8 + Math.floor(R() * 5),
+              mi = Math.floor(R() * 60);
+            for (let j = 0; j < n; j++) {
+              const c =
+                Math.round(
+                  100 * (0.3 + R() * 5.2 * P[p][1] * big * (mm == 3 ? 0.1 : mm == 2 ? 0.55 : 1)),
+                ) / 100;
+              const mins = 1 + Math.floor(R() * 11);
+              r.push({ h, mi, mins, c, e: R() < 0.04 });
+              mi += mins + Math.floor(R() * 25);
+              h += Math.floor(mi / 60);
+              mi %= 60;
+            }
+            const a = 0.4 + R() * 0.15,
+              b = 0.2 + R() * 0.1,
+              o = 0.18 + R() * 0.07;
+            S.push({
+              id: (0x3a91c07 + ++k * 0x51f3a7d).toString(16).slice(-8).padStart(8, "4"),
+              p,
+              t: m ? t : t + " (first pass)",
+              m,
+              d,
+              r,
+              c: r.reduce((x, y) => x + y.c, 0),
+              mm,
+              f: F[k % 4],
+              sp: [a, b, o, 1 - a - b - o],
+            });
+          });
+      S.forEach((s) => {
+        if (s.t.startsWith("Untitled")) s.t = s.id;
+      });
+      let st = {
+        v: START == "set" ? "set" : "home",
+        per: "1",
+        tab: 0,
+        p: null,
+        s: null,
+        menu: 0,
+        sort: 0,
+        all: 0,
+        bud: 600,
+        own: 1,
+      };
+      if (START == "project" || START == "session") ((st.v = START), (st.p = "Website relaunch"));
+      if (START == "session")
+        st.s = S.filter((s) => s.p == st.p && s.m == 1).sort((a, b) => b.c - a.c)[0];
+      const f = (x) =>
+          x.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+        sum = (a) => a.reduce((x, y) => x + y.c, 0),
+        own = (a) => a.reduce((x, s) => x + s.c * M[s.mm][1], 0);
+      const inP = (s, p = st.per) => p == "q" || p == "a" || s.m == +p;
+      const PN = { 1: "September 2026", 0: "August 2026", q: "This quarter", a: "All time" };
+      const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+      const row = (n, small, c, max, act, block) =>
+        `<${act ? `button data-a="${act}"` : "div"} class="r"><span class="n">${esc(n)}<small class="${block ? "b" : ""}">${small}</small></span><span class="bar"><u style="width:${(100 * c) / max}%"></u></span><span class="v">${f(c)}</span><span class="go">${act ? "›" : ""}</span></${act ? "button" : "div"}>`;
+      function chart(L) {
+        let b = [],
+          lab = [];
+        if (st.per == "1" || st.per == "0") {
+          const m = +st.per,
+            n = m ? 30 : 31;
+          for (let d = 1; d <= n; d++) {
+            b.push([sum(L.filter((s) => s.d == d)), d + " " + MN[m].slice(0, 3)]);
+            lab.push(d % 7 == 1 ? d + " " + MN[m].slice(0, 3) : "");
+          }
+        } else
+          for (let i = 0; i < 8; i++) {
+            const x = L.filter((s) => Math.min(7, Math.floor((s.m * 31 + s.d - 1) / 7)) == i),
+              q = i * 7 + 1,
+              t = q > 31 ? q - 31 + " Sep" : q + " Aug";
+            b.push([sum(x), "Week of " + t]);
+            lab.push(t);
+          }
+        const mx = Math.max(...b.map((x) => x[0]), 1);
+        return `<div class="ch"><div class="tip"></div><div class="bars" role="img" aria-label="Cost over time">${b.map((x) => `<div data-t="${x[1]}: ${f(x[0])} USD"><u style="height:${(100 * x[0]) / mx}%"></u></div>`).join("")}</div><div class="ax">${lab.map((l) => `<span>${l}</span>`).join("")}</div></div>`;
+      }
+      function head(L) {
+        return `<div class="big">${f(sum(L))} <small>USD</small></div>${st.own ? `<div class="sub">≈ ${f(own(L))} USD at your own prices</div>` : ""}`;
+      }
+      function tabs(a, so) {
+        return `<div class="tabs" role="tablist">${a.map((t, i) => `<button role="tab" aria-selected="${st.tab == i}" data-a="tab:${i}">${t}</button>`).join("")}<span class="sp"></span>${so && st.tab == 0 ? `<button class="so" data-a="sort">${st.sort ? "Newest first" : "Most expensive first"} ⇅</button>` : ""}</div>`;
+      }
+      function models(L) {
+        const g = M.map((m, i) => [m[0], sum(L.filter((s) => s.mm == i))])
+            .filter((x) => x[1])
+            .sort((a, b) => b[1] - a[1]),
+          t = sum(L);
+        return g.map((x) => row(x[0], Math.round((100 * x[1]) / t) + "%", x[1], g[0][1])).join("");
+      }
+      function home() {
+        const L = S.filter((s) => inP(s)),
+          t = sum(L);
+        let cmp = L.length + " sessions";
+        if (st.per == "1") {
+          const q = sum(S.filter((s) => s.m == 0 && s.d <= TODAY)),
+            z = Math.round(100 * (t / q - 1));
+          cmp += ` · ${Math.abs(z)}% ${z < 0 ? "less" : "more"} than 1–24 August`;
+        }
+        const pc = Math.round((100 * t) / st.bud),
+          g = Object.keys(P)
+            .map((p) => [p, L.filter((s) => s.p == p)])
+            .filter((x) => x[1].length)
+            .map((x) => [...x, sum(x[1])])
+            .sort((a, b) => b[2] - a[2]);
+        return (
+          head(L) +
+          `<div class="sub">${cmp}</div>` +
+          (st.per == "1" && st.bud
+            ? `<div class="bud ${pc >= 80 ? "warn" : ""}"><i><b style="width:${Math.min(pc, 100)}%"></b></i><span>${pc >= 100 ? "Over budget: " : pc >= 80 ? "Close to budget: " : ""}${pc}% of ${st.bud} USD</span></div>`
+            : "") +
+          chart(L) +
+          tabs(["Projects", "Models"]) +
+          (st.tab
+            ? models(L)
+            : g
+                .map((x) =>
+                  row(
+                    x[0],
+                    x[1].length + (x[1].length == 1 ? " session" : " sessions"),
+                    x[2],
+                    g[0][2],
+                    "p:" + x[0],
+                  ),
+                )
+                .join("")) +
+          `<div class="note">6 requests were aborted and left no cost record, so their cost is missing here.</div>`
+        );
+      }
+      function project() {
+        const L = S.filter((s) => inP(s) && s.p == st.p).sort((a, b) =>
+            st.sort ? b.m - a.m || b.d - a.d : b.c - a.c,
+          ),
+          mx = Math.max(...L.map((s) => s.c)),
+          V = st.all ? L : L.slice(0, 8);
+        return (
+          `<button class="cr" data-a="home">‹ All projects</button><h2>${st.p}</h2>` +
+          head(L) +
+          `<div class="sub">${L.length} sessions</div>` +
+          chart(L) +
+          tabs(["Sessions", "Models"], 1) +
+          (st.tab
+            ? models(L)
+            : V.map((s) =>
+                row(
+                  s.t,
+                  `${s.d} ${MN[s.m]}${st.p == "No project" ? " · folder " + s.f : ""}`,
+                  s.c,
+                  mx,
+                  "s:" + s.id,
+                  1,
+                ),
+              ).join("") +
+              (L.length > V.length
+                ? `<button class="lnk" data-a="all">Show all ${L.length} sessions</button>`
+                : ""))
+        );
+      }
+      function session() {
+        const s = st.s,
+          n = [
+            "Re-reading the conversation",
+            "Storing the conversation",
+            "Writing answers",
+            "Reading new input",
+          ],
+          tn = ["cache read", "cache write", "output", "input"],
+          g = s.sp.map((x, i) => [n[i], tn[i], x * s.c]).sort((a, b) => b[2] - a[2]),
+          mr = Math.max(...s.r.map((x) => x.c)),
+          mins = s.r.reduce((a, b) => a + b.mins, 0),
+          z = (x) => String(x).padStart(2, "0");
+        return (
+          `<button class="cr" data-a="p:${s.p}">‹ ${s.p}</button><h2>${s.t}</h2>` +
+          head([s]) +
+          `<div class="sub">${s.d} ${MN[s.m]} 2026 · ${M[s.mm][0]} · ${mins} min of work · ID ${s.id}</div><h3>What the money went on</h3>` +
+          g
+            .map((x) => row(x[0], x[1], x[2], g[0][2]))
+            .join("")
+            .replace(/class="v">/g, 'class="v">≈ ') +
+          `<div class="note" style="margin-top:8px">Split estimated from token counts and list prices. The session total is measured.</div><h3>${s.r.length} request${s.r.length > 1 ? "s" : ""}</h3>` +
+          s.r
+            .map((x) =>
+              row(
+                `${z(x.h)}:${z(x.mi)}`,
+                `${x.mins} min${x.e ? ' · <span class="err">ended with an error</span>' : ""}`,
+                x.c,
+                mr,
+              ),
+            )
+            .join("")
+        );
+      }
+      function set() {
+        return `<button class="cr" data-a="home">‹ Costs</button><h2>Settings</h2><div class="set"><section><h3>Language</h3><select aria-label="Language"><option>English</option><option>Deutsch</option></select></section>
+<section><h3>Monthly budget</h3><p>The start page warns you from 80%. Leave empty for no budget.</p><input id="bud" size="7" aria-label="Monthly budget" value="${st.bud || ""}"> USD</section>
+<section><h3>Your own prices</h3><p>Costs are logged at public list prices. If your organisation pays something else, enter it here.</p><label class="li" style="cursor:pointer"><input type="checkbox" id="own" ${st.own ? "checked" : ""}> Show a second total at your own prices</label>${
+          st.own
+            ? `<div style="overflow-x:auto"><table><tr><th>USD per 1M tokens</th><th>Input</th><th>Output</th><th>Cache write</th><th>Cache read</th></tr>${[
+                ["Opus 5 (1M context)", 4.3, 21.5, 8.6, 0.43, 1],
+                ["Opus 5", 4.3, 21.5, 8.6, 0.43, 1],
+                ["Sonnet 5", 2.7, 13.5, 5.4, 0.27, 1],
+                ["Haiku 4.5", 1, 5, 2, 0.1, 0],
+              ]
+                .map(
+                  (r) =>
+                    `<tr class="${r[5] ? "ed" : ""}"><td>${r[0]}</td>${r
+                      .slice(1, 5)
+                      .map((v) => `<td><input aria-label="Price" value="${v}"></td>`)
+                      .join("")}</tr>`,
+                )
+                .join(
+                  "",
+                )}</table></div><p style="margin:8px 0 10px">Highlighted prices are yours. The rest are list prices as of 21 September 2026.</p><button class="btn">Import…</button> <button class="btn">Export…</button> <button class="btn">Restore list prices</button>`
+            : ""
+        }</section>
+<section><h3>Data</h3><div class="li"><span>Claude Desktop folders found automatically</span>2</div><div class="li"><span>Problems while reading</span><button class="mini" style="color:var(--blueink)">2, show</button></div><button class="btn" style="margin-top:6px">Add folder…</button></section>
+<section><h3>About</h3><p style="margin:0">Claude3PCost 0.1.0. Works offline and never changes your session data.</p></section></div>`;
+      }
+      const W = document.getElementById("w");
+      function draw() {
+        const m = st.menu
+          ? `<div class="menu">${["1", "0", "q", "a"].map((p) => `<button data-a="per:${p}">${p == "1" ? "This month" : p == "0" ? "Last month" : PN[p]}<span>${st.per == p ? "✓" : ""}</span></button>`).join("")}<button data-a="menu">Custom dates…</button></div>`
+          : "";
+        W.innerHTML = `<div class="tb">${st.v == "home" || st.v == "project" ? `<button class="per" data-a="menu" aria-expanded="${!!st.menu}">${PN[st.per]} ▾</button>` : '<span style="padding:6px 0;font-weight:600">Claude3PCost</span>'}${m}<span class="sp"></span><button class="q up" title="Read the logs again">Updated 12:25 ↻</button><button class="q" title="Save the current view as CSV">Export</button><button class="q" data-a="set">Settings</button></div><div class="bd">${{ home, project, session, set }[st.v]()}</div>`;
+      }
+      W.onclick = (e) => {
+        const b = e.target.closest("[data-a]");
+        if (!b) {
+          if (st.menu) {
+            st.menu = 0;
+            draw();
+          }
+          return;
+        }
+        const a = b.dataset.a,
+          i = a.indexOf(":"),
+          c = i < 0 ? a : a.slice(0, i),
+          x = a.slice(i + 1);
+        if (c == "menu") st.menu = !st.menu;
+        else st.menu = 0;
+        if (c == "home") ((st.v = "home"), (st.tab = 0));
+        if (c == "set") st.v = "set";
+        if (c == "p") ((st.v = "project"), (st.p = x), (st.tab = 0), (st.all = 0));
+        if (c == "s") ((st.v = "session"), (st.s = S.find((s) => s.id == x)));
+        if (c == "tab") st.tab = +x;
+        if (c == "per") {
+          st.per = x;
+          if (st.v == "project" && !S.some((s) => inP(s) && s.p == st.p)) st.v = "home";
+        }
+        if (c == "sort") st.sort = !st.sort;
+        if (c == "all") st.all = 1;
+        draw();
+      };
+      W.onchange = (e) => {
+        if (e.target.id == "bud") st.bud = +e.target.value || 0;
+        if (e.target.id == "own") {
+          st.own = e.target.checked;
+          draw();
+        }
+      };
+      W.onmousemove = (e) => {
+        const d = e.target.closest(".bars>div"),
+          t = W.querySelector(".tip");
+        if (!t) return;
+        if (!d) {
+          t.style.display = "none";
+          return;
+        }
+        t.textContent = d.dataset.t;
+        t.style.display = "block";
+        const w = d.parentNode.clientWidth,
+          h = t.offsetWidth / 2;
+        t.style.left = Math.max(h, Math.min(w - h, d.offsetLeft + d.offsetWidth / 2)) + "px";
+      };
+      draw();
+    </script>
+  </body>
+</html>

@@ -68,7 +68,7 @@ its job and never writes them into an export, a log, or a crash report.
 project, session, model and time; a date-range filter; per-session cost-driver
 breakdown with charts; a price table, pre-filled with public list prices and
 editable, for recomputing costs at the organisation's real rates; budget
-thresholds with visual warnings; export to CSV and JSON; live update while
+thresholds with visual warnings; export to CSV; live update while
 Claude Desktop is running; a German and an English interface.
 
 **Out of scope.** Multi-user or team roll-ups — this is a single-user tool for

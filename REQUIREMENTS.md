@@ -11,7 +11,17 @@ what it costs. No administrator, no team lead, no second role.
 and English (NFR-7); where a German UI label is quoted below it is an
 illustrative example of the German string, not a statement that the text is
 German-only. Priority is `MUST` (v1.0), `SHOULD` (v1.0 if it fits),
-`MAY` (later).
+`MAY` (later). `WITHDRAWN` means the story was cut on purpose; its number stays
+so that older plans and commits still resolve, and it is not to be rebuilt.
+
+**Simplified UI (2026-12-24).** The interface was redesigned to have fewer
+controls, and features were cut to match. The stories below already state the
+result. The rule behind it: **the user clicks into things instead of filtering
+them.** There are four pages: start, project, session, settings. The page the
+user is on is the scope of every figure on it, so there is no scope control.
+`docs/design/simplified-ui-sketch.html` is a clickable sketch with invented
+data; where the sketch and an acceptance criterion disagree, the criterion wins.
+Sessions S16c to S16f in `ROADMAP.md` bring the existing app in line.
 
 ---
 
@@ -34,8 +44,8 @@ Acceptance criteria:
   `%APPDATA%\Claude\claude-code-sessions`, and on macOS
   `~/Library/Application Support/Claude/local-agent-mode-sessions`.
 - Every root that exists is scanned; multiple roots are merged into one result.
-- The set of roots actually used is visible in the UI (status bar or info
-  dialog), so the user can tell what the numbers cover.
+- The set of roots actually used is visible in the settings under "Daten", so
+  the user can tell what the numbers cover. There is no status bar.
 - Several account and profile directories under one root are **merged** into a
   single report. The number of accounts and profiles found is displayed
   alongside the roots, so a user with more than one can see that the total spans
@@ -106,9 +116,11 @@ Acceptance criteria:
   explanation that their cost is not recorded. Reference data: 14.
 - Sessions with an `audit.jsonl` but no manifest are counted separately, with
   their total cost shown.
+- Requests without a timestamp that a period leaves out are counted and reported.
 - Sessions marked `isArchived` are included but visually marked as archived.
-- These indicators are always visible in the main view, not hidden behind a
-  detail dialog.
+- The gaps are stated as plain sentences below the list on the start page,
+  always visible there and not hidden behind a detail dialog. A gap whose count
+  is zero is not mentioned.
 
 ### US-1.6 Read-only guarantee `MUST`
 
@@ -127,7 +139,8 @@ Acceptance criteria:
 
 ## UC-2 — Seeing what it cost
 
-*The overview that answers "where did the money go" in one screen.*
+*The start page that answers "where did the money go" in one screen, and the
+project page one click below it.*
 
 ### US-2.1 Cost by project `MUST`
 
@@ -135,11 +148,12 @@ Acceptance criteria:
 which work is expensive.**
 
 Acceptance criteria:
-- Table of projects sorted by cost descending, with exactly these columns:
-  project, sessions, requests, cost USD, total duration. Token counts belong in
-  the detail views (US-2.3, US-3.1), not in the overview — the overview answers
-  "where did the money go", nothing else.
-- A total row.
+- The start page leads with the total cost of the active period and the number
+  of sessions. This headline is the total; the list has no total row.
+- Below it, a list of projects sorted by cost descending. Each row shows exactly
+  the project, its number of sessions, a bar proportional to its cost, and its
+  cost. Requests, duration and token counts are not shown in lists.
+- Clicking a row opens the project page (US-2.2).
 - Amounts are formatted for the active locale (NFR-7): `1.413,58` in German,
   `1,413.58` in English.
 - The first meaningful number is on screen within 2 seconds of app start for a
@@ -147,18 +161,21 @@ Acceptance criteria:
 
 ### US-2.2 Drill down to sessions `MUST`
 
-**As the user, I want to expand a project to see its sessions, so that I can
+**As the user, I want to open a project and see its sessions, so that I can
 find the expensive ones.**
 
 Acceptance criteria:
-- Clicking a project row expands an inline session table: title, requests, cost,
-  output tokens, cache-read, duration, last activity. The session's directory ID
-  is not a column of its own — it is shown in the session detail view and stands
-  in as the title of an untitled session, so a row can still be correlated with
-  its directory on disk.
-- Sessions can be sorted by cost, time, or title, ascending or descending.
-- Archived sessions are visually distinct.
-- Multiple projects can be expanded at once; expansion state survives sorting.
+- The project page has the same layout as the start page: headline cost, chart,
+  list. A link leads back to all projects.
+- Each session row shows the title, the date of its last activity, a bar
+  proportional to its cost, and its cost. An untitled session shows its
+  directory ID as its title, so it can be correlated with its directory on disk.
+- Sessions are sorted by cost, most expensive first, and can be switched to
+  newest first. There is no other sort order.
+- The first eight sessions are shown, with an action that shows all of them.
+- Archived and partially included sessions (US-5.1) are marked by text.
+- Clicking a row opens the session page (US-3.1).
+- The active period and the sort order survive moving between pages.
 
 ### US-2.3 Cost by model `MUST`
 
@@ -167,23 +184,31 @@ expensive models and the long-context variants cost me.**
 
 Acceptance criteria:
 - Model breakdown with cost and share of total, derived from `modelUsage`.
+- It is a tab beside the project list on the start page and beside the session
+  list on the project page, covering exactly what that page covers. It is not a
+  page of its own.
+- The session page names the model, and lists cost per model when the session
+  used more than one.
 - Model variants are kept distinct: `claude-opus-5` and `claude-opus-5[1m]` are
-  separate rows, never merged.
-- Available both globally and scoped to a selected project or session.
-- The selected scope is visible and changeable wherever a scoped figure is
-  shown, not only where it was selected.
+  separate rows, never merged. A readable name such as "Opus 5 (1M context)" may
+  be shown if the exact model string is available on hover; a string the app
+  does not recognise is shown unchanged.
+- Cost that cannot be attributed to a model is shown as its own row.
 
-### US-2.4 Grouping by connected folder `SHOULD`
+### US-2.4 Connected folder of sessions without a project `SHOULD`
 
-**As the user, I want to group by the connected working folder instead of the
-project, so that I can attribute cost when I did not use Spaces.**
+**As the user, I want to see the connected working folder of sessions that have
+no project, so that I can attribute cost when I did not use Spaces.**
 
 Acceptance criteria:
-- A toggle switches grouping between "nach Projekt" and "nach Ordner", using
-  `resolvedFolderKinds[].display` with fallback to `userSelectedFolders`.
+- On the "(ohne Projekt)" page, each session row also names its connected
+  folder, using `resolvedFolderKinds[].display` with fallback to
+  `userSelectedFolders`.
 - Folder names are shown as basenames; the full path is available on hover.
-- Sessions with no connected folder group under "(ohne verbundenen Ordner)".
+- A session with no connected folder shows no folder text.
 - Network drives (`kind: "network-drive"`) are marked as such.
+- There is no grouping by folder. *(Cut 2026-12-24: comparing folders across
+  projects is no longer possible.)*
 
 ---
 
@@ -197,33 +222,28 @@ Acceptance criteria:
 work more cheaply next time.**
 
 Acceptance criteria:
-- A session detail view breaks cost down by token category: input, output,
-  thinking, cache write (1h and 5m separately), cache read — each with token
-  count, cost share, and cost in USD.
-- The cost per category is computed from the price table (UC-4); when no
-  per-category prices are configured, the shares are shown as *token* shares and
-  labelled as such, and only the measured `total_cost_usd` is shown as money.
-- Web search and web fetch request counts (`usage.server_tool_use`) are shown
-  when non-zero.
-- Number of subagents spawned (`subagent_stats.spawned`) is shown when non-zero.
-- The session's requests are listed individually: timestamp, cost, turns,
-  duration, error flag.
+- The session has a page of its own, with a link back to its project. It shows
+  title, measured cost, date, model, duration and session directory ID.
+- One breakdown shows where the money went: cache read, cache write, output and
+  input, plus web search when non-zero. Each has a plain-language name, the
+  technical term beside it, a bar and an amount in USD, sorted by amount.
+- The breakdown is computed from the `modelUsage` token counts and the shipped
+  **list** prices. Every amount is marked "≈", and a sentence states that the
+  split is an estimate while the session total is measured.
+- The split amounts are never scaled to match the measured total.
+- If a model in the session has no shipped list price, the breakdown is replaced
+  by a sentence saying so. It is never shown incomplete.
+- `RequestRecord.usage` token counts are not displayed anywhere: they do not
+  reconcile with the cost and would contradict this breakdown.
+- The session's requests are listed individually: time, duration, cost with a
+  bar, and an error mark in text. Requests without a recorded cost are counted
+  below the list.
 
-### US-3.2 Tool usage in a session `SHOULD`
+### US-3.2 Tool usage in a session `WITHDRAWN`
 
-**As the user, I want to see which tools a session used and how often, so that I
-can recognise expensive working patterns.**
-
-Acceptance criteria:
-- Tool calls are counted per tool name from `tool_use` blocks in `assistant`
-  lines, deduplicated by `request_id`.
-- Shown as a ranked list: tool name, number of calls.
-- The view states explicitly that these are call counts, **not** a cost
-  attribution, because billing is per API request and a tool result only enters
-  the bill indirectly by enlarging the context of subsequent requests.
-- `MAY`: an explicitly labelled *estimate* of each tool's share, derived from the
-  size of its results relative to total context growth. Only if it can be made
-  defensible; a bad estimate is worse than none.
+Withdrawn 2026-12-24. Call counts are not a cost attribution, so the view had to
+explain that it did not answer the question the app exists for. Built in S12,
+removed in S16f.
 
 ### US-3.3 Charts `SHOULD`
 
@@ -231,18 +251,12 @@ Acceptance criteria:
 distribution without reading a table.**
 
 Acceptance criteria:
-- Cost per project as a bar chart, cost over time as a line or column chart,
-  token-category composition per session as a stacked bar.
-- A lightweight charting library may be used, provided it is stable, actively
-  maintained, SVG- or Canvas-based, works with Preact, has no network
-  dependency at runtime, and carries a licence compatible with EUPL-1.2. The
-  choice is recorded in `CLAUDE.md` with the reason. Hand-rolled inline SVG
-  remains acceptable where a chart is simple enough not to justify a dependency.
-- The library must not pull in a heavyweight transitive tree (React, a date
-  library, a CSS-in-JS runtime); bundle-size impact is checked before adopting
-  it.
-- Every chart has an accessible tabular equivalent visible on the same screen —
-  the chart illustrates the table, it never replaces it.
+- Cost over time is a column chart on the start and project pages (US-5.2).
+  Lists carry proportional bars in their rows. There are no other charts.
+- Charts are hand-rolled SVG or CSS. No charting library is added.
+- Every bar in a list has its value as text in the same row. The column chart
+  shows the value on hover and on keyboard focus, and has an equivalent table
+  for screen readers.
 - Charts follow the app's CSS custom properties and stay legible when the window
   is resized.
 
@@ -253,20 +267,24 @@ Acceptance criteria:
 *`costBasis` is `list` in all observed records: the logged cost is Anthropic's
 public list price, not necessarily what the organisation pays its 3P provider.*
 
-### US-4.1 Both figures side by side `MUST`
+### US-4.1 Total at the organisation's own prices `MUST`
 
 **As the user, I want to see both the logged list price and a recomputation at
 my own rates, so that I can judge the real cost without losing the reference.**
 
 Acceptance criteria:
-- When a price table is configured, the app shows "Kosten (Listenpreis)" and
-  "Kosten (eigene Preise)" side by side in the overview, per project and per
-  session.
-- With no price table configured, only the list price is shown; nothing in the
-  UI is blank or zero.
-- The recomputed figure is always visually marked as a computed value.
-- The app shows the `costBasis` and `provider` values found in the data, so the
-  user can see what the logged price actually is.
+- When own prices are switched on, the headline of the start, project and
+  session pages shows a second line under the logged cost: "≈ … USD zu eigenen
+  Preisen".
+- Lists, bars and charts always show the logged cost. There is no second cost
+  column and no deviation figure.
+- When own prices are switched off, only the logged cost is shown; nothing in
+  the UI is blank or zero.
+- The recomputed figure is always marked as a computed value.
+- Sessions left out because a price is unknown (US-4.2) are reported in the same
+  place as the recomputed figure.
+- The settings show the `costBasis` and `provider` values found in the data, so
+  the user can see what the logged price actually is.
 
 ### US-4.2 Maintaining the price table `MUST`
 
@@ -274,8 +292,16 @@ Acceptance criteria:
 match what my organisation is billed.**
 
 Acceptance criteria:
-- An editable table with one row per model and columns for input, output,
-  cache write 5m, cache write 1h, and cache read, in USD per million tokens.
+- The prices are a section of the settings, behind a switch that turns the
+  second total (US-4.1) on. Switching it off keeps the entered prices.
+- An editable table with one row per model and columns for input, output, cache
+  write and cache read, in USD per million tokens.
+- There is one cache write price, prefilled with the 1-hour list price, because
+  the log does not separate 5-minute from 1-hour cache per model.
+- Web search is always computed at its list price and has no column.
+- Prices saved or exported by an earlier version still load: the 1-hour cache
+  price becomes the cache write price, and the 5-minute and web search prices
+  are ignored.
 - The table ships pre-filled with Anthropic's **public list prices**, so the
   recomputation works out of the box and the user only has to change the models
   whose negotiated rate differs.
@@ -285,7 +311,7 @@ Acceptance criteria:
   and distinguishable from one the user has edited.
 - A "Standardwerte wiederherstellen" action resets a row, or the whole table, to
   the shipped defaults.
-- Models found in the data are pre-listed, including the exact variant string
+- Only models found in the data are listed, including the exact variant string
   (`claude-opus-5[1m]` separate from `claude-opus-5`). A model in the data with
   no shipped default appears as an empty row that the user must fill in.
 - Empty fields mean "unknown": affected sessions are excluded from the
@@ -294,16 +320,12 @@ Acceptance criteria:
 - Prices are only ever shipped defaults or user input; the app never fetches or
   updates a price list over the network (NFR-5).
 
-### US-4.3 Recomputation is transparent `SHOULD`
+### US-4.3 Recomputation is transparent `WITHDRAWN`
 
-**As the user, I want to see how a recomputed figure came about, so that I can
-check it.**
-
-Acceptance criteria:
-- The session detail view shows the calculation per model and token category:
-  token count × price = amount.
-- Deviation from the logged list price is shown in absolute and percentage
-  terms.
+Withdrawn 2026-12-24. The line-by-line calculation and the deviation figures
+doubled every number on the session page. Consequence, accepted: the total at
+own prices can no longer be checked line by line in the app. Built in S16,
+removed in S16f.
 
 ---
 
@@ -316,7 +338,10 @@ determine the cost of a month or a quarter.**
 
 Acceptance criteria:
 - Quick choices: "Dieser Monat", "Letzter Monat", "Dieses Quartal", "Alles",
-  plus a free from/to selection.
+  plus a free from/to selection. All of them sit in one menu that shows the
+  active period; the from/to fields appear only for the free selection.
+- The app starts with "Dieser Monat". If the period contains no cost, the page
+  says so and offers "Alles" instead of showing a bare zero.
 - The filter applies to individual requests by `result` timestamp, not to whole
   sessions — a session spanning a month boundary contributes only its requests
   within the range, and is marked as partially included.
@@ -330,37 +355,40 @@ Acceptance criteria:
 unusual increases.**
 
 Acceptance criteria:
-- Cost per day and per calendar month, as a table and a chart.
-- Selectable scope: all projects or one project.
-- Days without activity appear as zero, not as gaps, so the axis stays linear.
+- The start and project pages show cost over time for the active period as a
+  column chart. There is no trend page and no trend table on screen.
+- The chart picks its own steps: days for a period of up to 62 days, weeks up to
+  one year, months beyond that. There is no control for it.
+- Steps without activity appear as zero, not as gaps, so the axis stays linear.
+- For "Dieser Monat", the start page compares the total with the same days of
+  the previous month and names them, e.g. "78 % mehr als 1.–24. August". The
+  comparison is left out when those days have no cost.
+- Cost without a timestamp cannot be drawn; its amount is stated below the chart.
 
 ---
 
 ## UC-6 — Watching the budget
 
-### US-6.1 Budget thresholds `SHOULD`
+### US-6.1 Monthly budget `SHOULD`
 
 **As the user, I want to define a budget and be warned when I approach or exceed
 it, so that costs do not surprise me.**
 
 Acceptance criteria:
-- A monthly budget in USD can be set globally and per project.
-- The overview shows consumption against budget as a bar with a percentage.
-- Warning state ("Warnung") at a configurable threshold, default 80%; exceeded
-  state ("Budget überschritten") above 100%; both use the app's warning and
-  error colours and are additionally marked by text, never by colour alone.
-- Budgets persist across restarts.
-- A budget without a configured value never produces a warning.
+- One monthly budget in USD can be set in the settings. There are no budgets per
+  project.
+- The start page shows consumption against the budget as a bar with a
+  percentage, only while the period is "Dieser Monat". It uses the logged cost.
+- Warning state ("Warnung") from 80%, which is fixed; exceeded state ("Budget
+  überschritten") above 100%; both use the app's warning and error colours and
+  are additionally marked by text, never by colour alone.
+- The budget persists across restarts.
+- Without a budget, neither bar nor warning is shown.
 
-### US-6.2 Projection `MAY`
+### US-6.2 Projection `WITHDRAWN`
 
-**As the user, I want an estimate of where the current month will land, so that
-I can react in time.**
-
-Acceptance criteria:
-- Linear projection from the elapsed portion of the month, clearly labelled as
-  an estimate.
-- Not shown before at least three days of the month have elapsed.
+Withdrawn 2026-12-24, before it was built. The comparison with the same days of
+the previous month (US-5.2) gives the early signal without an estimate.
 
 ---
 
@@ -372,22 +400,21 @@ Acceptance criteria:
 on or work with them in a spreadsheet.**
 
 Acceptance criteria:
-- Export as CSV and as JSON.
+- Export as CSV. There is no JSON export of the report.
 - CSV in the German locale is semicolon-separated with a UTF-8 BOM and a decimal
   comma, so Excel on a German Windows opens it correctly; in the English locale
   it is comma-separated with a decimal point. The BOM is written in both cases.
-- The export reflects the active date range and grouping, and states them in a
-  header.
+- The export contains what the current page covers (all projects, one project or
+  one session) for the active period, and states both in a header.
 - Exports contain aggregates and session metadata (ID, title, project, cost,
   tokens, duration, timestamps) **only**.
 - Exports never contain `systemPrompt`, `initialMessage`, `instructions`, prompt
   or response text, or absolute file paths (NFR-6).
 - The user chooses the target location through a save dialog.
 
-### US-7.2 Copy a figure `MAY`
+### US-7.2 Copy a figure `WITHDRAWN`
 
-**As the user, I want to copy a single value to the clipboard, so that I can
-drop it into an email quickly.**
+Withdrawn 2026-12-24, before it was built. Figures are ordinary selectable text.
 
 ---
 
@@ -402,10 +429,10 @@ Acceptance criteria:
 - The app watches the discovered roots for changes and updates within about 5
   seconds of a new `result` line being appended.
 - Only changed files are re-parsed; a change does not trigger a full rescan.
-- The update preserves the UI state — expanded projects, sort order, scroll
-  position, active filter.
-- Live update can be switched off; when off, a manual "Aktualisieren" button
-  refreshes.
+- The update preserves the UI state — open page, selected tab, sort order,
+  scroll position, active period.
+- Live update is always on; there is no switch. The manual refresh (US-8.2)
+  exists alongside it.
 - A rapid burst of file changes is coalesced (debounced) into one update.
 - A partially written last line is tolerated and picked up on the next update
   rather than counted as a malformed line.
@@ -417,7 +444,8 @@ looking at current data.**
 
 Acceptance criteria:
 - A "Aktualisieren" action rescans all roots.
-- Time of the last successful scan is displayed.
+- Time of the last successful scan is displayed beside the action, at the top of
+  every page.
 - The UI stays responsive during the scan and shows progress for long scans.
 
 ---
@@ -437,7 +465,7 @@ Acceptance criteria:
   seconds and never blocks. Parsing runs off the UI thread.
 - **NFR-3 — Robustness.** An unreadable file, a locked file, a malformed line,
   or an unknown schema variant never aborts the scan. Problems are collected and
-  shown as a summary the user can open.
+  shown as a summary the user can open from the settings.
 - **NFR-4 — Memory.** Audit logs are streamed line by line; a whole session
   tree is never held in memory at once.
 - **NFR-5 — Offline.** The app performs no network communication whatsoever. No
@@ -464,7 +492,7 @@ Acceptance criteria:
   save/open dialog plus two new Rust commands, never `@tauri-apps/plugin-fs`
   itself, so the read-only capability list is untouched),
   `@testing-library/preact` as a dev-only component-testing tool (S7), a
-  charting library (US-3.3), a translation layer (NFR-7), and
+  translation layer (NFR-7), and
   Playwright for end-to-end tests (NFR-9). CalView's HTTP plugin, keyring and
   Outlook COM code are not carried over.
 - **NFR-9 — Testability.** Two layers, both running in CI.
@@ -474,10 +502,10 @@ Acceptance criteria:
     fixture set (synthetic and anonymised — the real reference material is never
     committed).
   - *End-to-end tests (Playwright).* The main paths are covered: app start with
-    discovered data through to the project overview; expanding a project and
-    then a session; changing the date range; entering a price and seeing both
-    cost figures; setting a budget and triggering the warning state; exporting
-    CSV and JSON; switching the language. Playwright drives the frontend against
+    discovered data through to the start page; opening a project and then a
+    session, and going back; changing the period; entering a price and seeing
+    both totals; setting a budget and triggering the warning state; exporting
+    CSV; switching the language. Playwright drives the frontend against
     the Vite build with the Tauri filesystem layer replaced by a fixture-backed
     fake, so the tests run headless on a Linux CI runner without a packaged app.
     Tests assert on accessible roles and `data-testid`, never on translated
@@ -518,5 +546,3 @@ Acceptance criteria:
 1. **`claude-code-sessions`.** Our sample contains manifests but no
    `audit.jsonl` under that root, so that code path cannot be validated against
    real data before release.
-2. **Tool-level cost attribution (US-3.2).** Whether a defensible estimate is
-   possible at all is an open research question; counts are the committed scope.
