@@ -100,9 +100,8 @@ function columnLabel(field: PriceField): string {
       return t("prices.columnCacheWrite");
     case "cacheRead":
       return t("prices.columnCacheRead");
-    case "cacheWrite5m":
     case "webSearch":
-      // Not reachable: EDITABLE_PRICE_FIELDS never contains these two.
+      // Not reachable: EDITABLE_PRICE_FIELDS never contains this field.
       return field;
   }
 }

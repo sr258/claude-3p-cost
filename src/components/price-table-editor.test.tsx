@@ -12,7 +12,6 @@ function price(input: number): ModelPrice {
   return {
     input,
     output: input * 5,
-    cacheWrite5m: (input * 5) / 4,
     cacheWrite1h: input * 2,
     cacheRead: input / 10,
     webSearch: 10_000,

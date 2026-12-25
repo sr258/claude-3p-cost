@@ -89,7 +89,7 @@ recorded here.
 | Filesystem access | `@tauri-apps/plugin-fs` (read-only scopes) |
 | File watching | Tauri fs watch |
 | Folder picker / price JSON export-import | `@tauri-apps/plugin-dialog` — an NFR-8 deviation (S7): US-1.2 needs a native folder picker; this is Tauri's sanctioned plugin rather than a hand-rolled `rfd` command, and it adds no network capability (NFR-5 intact). S15 (US-4.2) reuses the same plugin for `dialog.save()` / `dialog.open()` — the price table's JSON export/import — rather than adding a second dependency; the actual bytes never cross `@tauri-apps/plugin-fs` at all, only through two new Rust commands (`write_export_file`, `read_import_file` in `src-tauri/src/lib.rs`) that enforce the US-1.6 session-root exclusion against the real filesystem, so the `fs:` capability list stays exactly the S7 read set. |
-| Charts | A lightweight, maintained SVG/Canvas library — see "Charting library" below |
+| Charts | Hand-rolled CSS columns and CSS bars (S16e, US-3.3) — see "Charting library" below |
 | Desktop Packaging | Tauri v2 |
 | Unit testing | Vitest with jsdom + `@testing-library/preact` for components (S7 devDependency, NFR-8 deviation: the first `.tsx` component needed a component-testing tool, and the alternative was an untested component or poking at `document.body.innerHTML` by hand). Convention: query by accessible role where one exists, `data-testid` otherwise, never by translated text — so a language switch cannot break a test. |
 | End-to-end testing | Playwright, against the Vite build with a faked fs layer |
@@ -102,12 +102,14 @@ key→string lookup, and the XML/iCal parsing that CalView needs but we do not.
 
 ### Charting library
 
-US-3.3 permits a charting dependency. It must be stable, actively maintained,
-SVG- or Canvas-based, work with Preact, need no network at runtime, and carry an
-EUPL-1.2-compatible licence — and it must not drag in React, a date library, or
-a CSS-in-JS runtime. Check the bundle-size impact before adopting it, and record
-the chosen library and the reason here once decided. Where a chart is simple
-enough that hand-rolled SVG is less work than the dependency, hand-roll it.
+**Decided (S16e): no charting library was added.** US-3.3 permitted one, but
+the only chart the UI needs — the start/project page's cost-over-time
+column chart (`src/components/cost-chart.tsx`) — is simple enough that
+hand-rolled HTML/CSS columns (`<span>` fills sized by percentage height,
+never `<svg>`) are less work than a dependency, so that is what it is: no
+new runtime, no bundle-size cost, nothing to vet for licence or
+maintenance. `cost-chart.test.tsx` asserts the rendered markup contains no
+`<svg>` at all, which is what fails first if this stops being true.
 
 ### Localization
 
@@ -167,6 +169,10 @@ service picks the dev implementation instead of the Tauri fs plugin (NFR-13).
 So UI work happens in a normal browser with hot reload, against 150 real
 sessions — no packaged build needed. Point it elsewhere with the env var; it
 defaults to `./reference-material`, the symlink at the repository root.
+Since S16e (D8) the app starts on "Dieser Monat" rather than "Alles", and the
+reference tree's own sessions do not fall in the current calendar month, so
+the dev server now opens on an empty current month — switch the period menu
+to "Alles" to see the 150 sessions again.
 
 Use `npx tauri dev` when the thing you are changing is the Tauri side itself:
 real filesystem access, capabilities, file watching, the save dialog, packaging.
@@ -232,16 +238,32 @@ claude-3p-cost/                        # repository root
    `reportTab` is one signal, reset by `openStart()`/
    `openProject()`, including the pages' own back links. It is not
    persisted — persistence of preferences belongs to the settings screen
-   (S21), like the date range, the sort order and `trendGranularity` before
-   it. `runScan()` never touches any of it, and a page change resets nothing:
-   the period, the sort order, `trendGranularity` and `reportTab` all survive
-   both a navigation and a rescan. An open page whose subject (project or
-   session) the current report no longer contains shows a named missing
-   state with no figures — never a zero — and an empty bounded period (a
-   report with no cost for the chosen range) is a state of its own, distinct
-   from the US-1.1 empty state. The model breakdown and the session list are
-   tabs on the project page (`ReportTabs`, APG tablist pattern), not panels
-   docked to the overview.
+   (S21), like the date range and the **session order** before it.
+   `runScan()` never touches any of it, and a page change resets
+   nothing: the period, the **session order** and `reportTab` all survive
+   both a navigation and a rescan — **`showAllSessions` is the one exception**
+   (S16e, US-2.2): `openProject()` resets it only when the project key
+   actually changes, and `openStart()` resets it unconditionally, so it
+   survives a trip to a session page and back (the back link calls
+   `openProject` with the same key) but never a trip out to the start page
+   and back in. An open page whose subject (project or session) the
+   current report no longer contains shows a named missing state with no
+   figures — never a zero — and an empty bounded period (a report with no
+   cost for the chosen range) is a state of its own, distinct from the
+   US-1.1 empty state, and (S16e, D8) offers a button back to "Alles" on the
+   start page. The model breakdown and the session list are tabs on the
+   project page (`ReportTabs`, APG tablist pattern), not panels docked to
+   the overview; the tab row also carries the session order toggle
+   (`ReportTabs.trailing`, S16e D14) when the list tab is selected. A
+   session location renders `SessionPage` (`src/components/session-page.tsx`,
+   S16f, US-3.1) — replacing `session-detail.tsx`'s token-category table,
+   tool-usage chips and own-price recomputation panel outright, not
+   reorganising them — as stacked sections in one fixed order: the cost
+   split at list prices, then the model breakdown (shown only when the
+   session used more than one model or the split leaves a measured remainder
+   `modelUsage` does not account for), then the request list. There is no
+   separate tab or toggle for any of the three; a single-model session's page
+   shows only the split and the requests.
 
 ### Visual system
 
@@ -256,7 +278,13 @@ architecture rule is a claim that needs a test).
   `::after` pseudo-element carries both the `inset: 0` hit area and the
   focus ring, resolved against a `position: relative` `<tr>` — the button
   itself must stay unpositioned for that `inset: 0` to resolve against the
-  row rather than the button's own box.
+  row rather than the button's own box. S16e's shared `CostBarRow` is the
+  one place that renders it now, for all three lists (project, session,
+  model); S16f (D12) reuses it again for the session page's own split and
+  request-list rows, and adds the rule that the chevron glyph renders only
+  when the row's `onOpen` prop is not null — a row with nothing to open
+  (e.g. a request row, which has no drill-down) gets no clickable
+  `--row` button and no chevron at all, rather than a disabled-looking one.
 - **`:focus-visible` is global.** `:where(button, select, input,
   [tabindex]):focus-visible` covers every interactive control; no control
   opts out.
@@ -266,7 +294,9 @@ architecture rule is a claim that needs a test).
   to the D4 accessibility pass, because a hidden copy would put the path
   into `textContent`, exactly the surface an export or clipboard copy reads,
   violating NFR-6; S16c extends the same exception to the session row's
-  folder display, `.session-table__folder`, for the identical reason — and
+  folder display, renamed `.session-list__folder` in S16e (replacing
+  `.session-table__folder`, when `session-table.tsx` was replaced by
+  `session-list.tsx`), for the identical reason — and
   a descendant's `title` does not enter its ancestor button's accessible
   name, so the row-open button stays correctly named from its visible text
   alone). `--c3p-content-max` is the single width authority for
@@ -320,24 +350,37 @@ The full picture is in `MAP.md` §4. The things that will bite you:
   the reference data, both a manifest `cwd` pointing at a shared user folder
   rather than a session directory; first-wins is kept and a
   `"duplicate-session-key"` problem makes each one visible.
-- **`Report` is one frozen object, built eagerly, carrying both groupings.**
-  `src/model/report.ts`, S5. `projectGroups` and `folderGroups` are both always
-  populated, but **`folderGroups` is no longer read by the UI** (S16c; the
-  folder-grouping toggle is gone, and the last reader goes away entirely in
-  S16f) — `recomputeReport` no longer keys folder groups into `byGroupKey`
-  either, which removes a real collision: `projectKey({kind:"none"})` and
-  `NO_FOLDER_KEY` were the identical string `"\u0000none"`, so a folder-group
-  recomputation used to silently overwrite the no-project entry. Every
-  `GroupRow` and `SessionRow` carries its own `ModelBreakdown`, which is what
-  makes US-2.3's scoped breakdown free. `ModelBreakdown.costMicroUsd` is the
-  sum over `modelUsage` and is **not** the authoritative total — that is
+- **`Report` is one frozen object, built eagerly, carrying one grouping.**
+  `src/model/report.ts`, S5. `projectGroups` is the only grouping left:
+  `folderGroups` and `Report.byDay`/`Report.byMonth` were removed outright in
+  S16f, their last UI reader having left in S16c/S16e respectively — nothing
+  in `src/model/` or `src/components/` builds or reads them any more.
+  `CostChart` buckets straight from `Report.sessions` via `buildChartSeries`
+  (`src/model/trend.ts`), and anything else that needs a day/month bucket
+  calls `bucketRows` (also `trend.ts`) directly on `Report.sessions` — that
+  function is the one bucketing rule both ever used, and it is unaffected by
+  the removal. `GroupLabel` is therefore `{ kind: "project"; project:
+  ProjectRef }` only, not a union — `groupLabelText` (`src/components/
+  group-label.ts`) lost its folder branch with it, though
+  `sessionFolderParts` in the same file stays: a session's own folder parts
+  (US-2.4) are a different thing from a folder-grouping bucket and were never
+  part of the removal. Of `src/model/folder-grouping.ts` only `folderRefOf`
+  and `isNetworkDrive` stay — `SessionRow.folder` and the session row's
+  folder display need those two. **`folderKey` and `NO_FOLDER_KEY` are both
+  gone**: once there is no folder grouping there is no group key to derive,
+  and `folderKey` had no caller left at all. `FolderRef.key` itself remains
+  — it is the identity of a folder set, built by `folderRefOf` and still
+  tested there (path over basename, the null-path fallback, manifest
+  order) — but it no longer shares a key space with `projectKey`, so the
+  collision that `"\u0000none"` once caused cannot recur. Every `GroupRow` and
+  `SessionRow` carries its own `ModelBreakdown`, which is what makes US-2.3's
+  scoped breakdown free. `ModelBreakdown.costMicroUsd` is the sum over
+  `modelUsage` and is **not** the authoritative total — that is
   `CostTotals.costMicroUsd`, from `total_cost_usd`; shares are computed
-  against the former so they sum to 100%. Day and month buckets use a
-  `ZoneOffsetResolver` injected by the caller (defaulting to UTC), because the
-  model layer has no clock. `FolderRef` mirrors `ProjectRef`: one bucket per
-  folder **set**, keyed on normalised full paths in manifest order, displayed
-  as basenames. `ConnectedFolder.path` is sensitive and S19 must strip it from
-  exports.
+  against the former so they sum to 100%. `FolderRef` mirrors `ProjectRef`:
+  one bucket per folder **set**, keyed on normalised full paths in manifest
+  order, displayed as basenames. `ConnectedFolder.path` is sensitive and S19
+  must strip it from exports.
 - **`SessionRow.sessionId` is not unique across the report.** Merged roots,
   accounts and profiles can produce two session rows with the same id,
   so anything keyed on a session id must go through `findSession()`
@@ -373,25 +416,37 @@ The full picture is in `MAP.md` §4. The things that will bite you:
   `modelUsage.inputTokens: 4308` on one `num_turns: 10` request. The decisive
   check is that **Σ `modelUsage.costUSD` equals Σ `total_cost_usd` to the
   micro-USD**; `usage` does not reconcile. S16's price recomputation
-  (`src/model/recompute.ts`) therefore reads only `ModelBreakdown`/`ModelTotal`,
-  never `TokenTotals`/`RequestRecord.usage` — and S11's token-category table
-  (which does read `usage`) and S16's recomputation table show DIFFERENT
-  numbers for the same session on purpose; they answer different questions and
-  must never share a display.
-- **`ModelPrice` keeps six fields; only four are user-editable.**
-  `PRICE_FIELDS` (`src/model/prices.ts`) is still all six; S16d adds
-  `EDITABLE_PRICE_FIELDS` (`input`, `output`, `cacheWrite1h`, `cacheRead`) —
-  the price table has no column for `cacheWrite5m` or `webSearch`, which
-  always resolve from the shipped defaults, and `webSearch` resolves from
+  (`src/model/recompute.ts`) and S16f's cost split (`src/model/cost-split.ts`,
+  built on it) therefore read only `ModelBreakdown`/`ModelTotal`, never
+  `TokenUsage`/`TokenTotals`/`RequestRecord.usage` — S11's token-category
+  table, the only reader of the latter, is gone (S16f removed it along with
+  the session detail page it lived on), so there is no longer a second
+  table reading `usage` to keep separate from the recomputation; `TokenUsage`
+  and `TokenTotals` themselves are down to the four fields
+  (`inputTokens`/`outputTokens`/`cacheCreationInputTokens`/
+  `cacheReadInputTokens`) that US-7.1 still cites for S19's future export —
+  `thinkingTokens`, the 1h/5m cache split, and `webSearchRequests`/
+  `webFetchRequests` were removed with their only reader. `AuditSession` and
+  `SessionRow` no longer carry `toolUses` either — S12's tool-usage feature
+  (`src/model/tool-usage.ts`) left with S16f, and the parser has gone back to
+  having no `assistant`-line branch at all, exactly as before S12.
+- **`ModelPrice` keeps five fields; only four are user-editable.**
+  `PRICE_FIELDS` (`src/model/prices.ts`) is the five that are left after S16f
+  removed `cacheWrite5m` along with the 5-minute bracket that was its only
+  reader; `EDITABLE_PRICE_FIELDS` (`input`, `output`, `cacheWrite1h`,
+  `cacheRead`) is unchanged — the price table has no column for `webSearch`,
+  which always resolves from the shipped defaults, from
   `DEFAULT_PRICE_FALLBACK` (`src/model/default-prices.ts`) for a model with
   no shipped row at all, because US-4.2 prices web search at the list price
-  regardless. A `cacheWrite5m` or `webSearch` value in a stored or imported
-  file is **ignored, never rejected** — `decodePriceJson` and
-  `price-store.ts`'s loader iterate only `EDITABLE_PRICE_FIELDS`. The price
-  export format is version 3, carrying only the four editable fields; an
-  older build reading a v3 file (or a v3 reader loading an older file) falls
-  back to the shipped defaults for anything absent, through `Object.hasOwn`,
-  rather than erroring. A model no longer in the data keeps its price row
+  regardless. A `webSearch` value in a stored or imported file is **ignored,
+  never rejected** — `decodePriceJson` and `price-store.ts`'s loader iterate
+  only `EDITABLE_PRICE_FIELDS`, and so does a leftover `cacheWrite5m` key from
+  a file saved before S16f, which can no longer even be assigned to a
+  `PriceField`. The price export format is version 3, carrying only the four
+  editable fields; an older build reading a v3 file (or a v3 reader loading
+  an older file) falls back to the shipped defaults for anything absent,
+  through `Object.hasOwn`, rather than erroring. A model no longer in the
+  data keeps its price row
   if, and only if, the user edited it — marked `inData: false`, still
   visible, exportable and resettable (`buildPriceRows`'s tail is built from
   `overrides.keys()`, not `defaults.keys()`); an untouched shipped-default
@@ -410,8 +465,11 @@ structural traps above (truncated session IDs, missing `result` lines, mixed
 encodings, an unknown `spaceId`, a malformed line, model variant suffixes).
 
 **End-to-end tests (Playwright)** cover the main paths: start → project
-overview, project page → session page, date range, price entry → both cost
-figures, budget → warning state, CSV and JSON export, language switch. They run
+overview, project page → session page, the period menu (US-5.1, replacing
+"date range"), the cost chart's keyboard reachability, the reduced
+project/session lists including "show all" and the order toggle, price
+entry → both cost figures, budget → warning state, CSV and JSON export,
+language switch. They run
 headless on Linux CI against the Vite build with a fixture-backed fake
 filesystem — not against `reference-material/`, which is not in Git. Assert on
 accessible roles and `data-testid`, never on translated text, so the specs work

@@ -73,7 +73,7 @@ introduced. E2E coverage grows with the app; it is never a phase at the end.
 | **Phase 6b — Simplified UI** ||||
 | S16c | ✅ Pages instead of scope | US-2.1, US-2.2, US-2.3, US-2.4 | S16b |
 | S16d | ✅ Settings page | US-1.1, US-4.1, US-4.2, NFR-3 (display), NFR-7 | S16c |
-| S16e | Start and project pages: period menu, chart, lists | US-1.5, US-2.1, US-2.2, US-3.3, US-5.1, US-5.2 | S16d |
+| S16e | ✅ Start and project pages: period menu, chart, lists | US-1.5, US-2.1, US-2.2, US-3.3, US-5.1, US-5.2 | S16d |
 | S16f | Session page and removal of cut features | US-3.1, US-3.2 (withdrawn), US-4.3 (withdrawn) | S16e |
 | S17 | Monthly budget | US-6.1 | S16e |
 | **Phase 7 — Output and liveness** ||||
@@ -583,6 +583,14 @@ and an existing user with overrides must start with it switched on.
 
 ### S16e — Start and project pages: period menu, chart, lists
 
+**Status. Done 2026-12-25.** Plan: `docs/plans/S16e-start-and-project-pages.md`.
+Left for S16f: the sentences shown when an open project or session has no cost
+in the period (`project.missingPeriod`, `session.missingPeriod`) still name it as
+a date span, while the period menu says "Dezember 2026"; and `Report.byDay` /
+`byMonth` have no reader in the UI any more. Left for S17: "Dieser Monat" is
+resolved at start, on each scan and when a period is chosen, so an app left open
+past the end of a month shows the old month until then.
+
 **Goal.** The two list pages look like the sketch.
 
 **Scope.** One period menu, starting at "Dieser Monat". The headline with session
@@ -596,15 +604,26 @@ below the list. The second cost column and the recomputation note are removed.
 and an empty current month offering "Alles". `npm run regression` still passes,
 and "Alles" on the reference data shows 1,413.59 USD.
 
-**Trap.** Week steps do not exist yet: `src/model/time-buckets.ts` knows days and
-months. The model layer has no clock, so "today" for the comparison is passed in.
-Specs that relied on the old default period "Alles" will see an empty month,
-because their fixtures have fixed dates.
+**Trap (answered).** Week steps were added to `src/model/time-buckets.ts` and
+`src/model/trend.ts` (`startOfIsoWeek`/`weekKey`, Monday-start) alongside the
+existing days and months; `buildPeriodComparison` takes "now" from the
+caller, since the model layer still has no clock. The Playwright helper
+`gotoApp` selects "Alles" by default, so the older specs still see their data;
+`e2e/period.spec.ts` passes `period: "default"` to test the real start.
 
-**Size.** The largest of the four. If the plan exceeds the sizing rules, split it
-into the chart (with its model code) and the lists.
+**Size.** Exceeded the sizing rule (roughly a dozen production files, against
+the usual 3–6) but was not split: the orchestrator asked, the user declined,
+and it ran as one session with two internal stages (period menu/headline/
+chart, then the reduced lists and gap sentences) instead.
 
 ### S16f — Session page and removal of cut features
+
+**Status. Done 2026-12-25.** Plan: `docs/plans/S16f-session-page-and-removal.md`.
+On the reference data the split sums to 1,448.44 USD against 1,413.59 USD
+measured (+2.5 %), because `modelUsage` merges 1-hour and 5-minute cache writes
+and the split prices all of them at the 1-hour rate. Left for S19:
+`CostTotals.tokens` has no reader until the export uses it. Left for S21: `e2e/`
+is not covered by any type check, and `e2e/lists.spec.ts` has a type error today.
 
 **Goal.** One answer to "what did this session's money go on".
 

@@ -15,7 +15,6 @@ function price(input: number): ModelPrice {
   return {
     input,
     output: input * 5,
-    cacheWrite5m: (input * 5) / 4,
     cacheWrite1h: input * 2,
     cacheRead: input / 10,
     webSearch: 10_000,
@@ -32,7 +31,6 @@ function price(input: number): ModelPrice {
 const SYNTHETIC_FALLBACK: ModelPrice = {
   input: null,
   output: null,
-  cacheWrite5m: null,
   cacheWrite1h: null,
   cacheRead: null,
   webSearch: 777_777,
@@ -74,7 +72,6 @@ describe("resolvePriceTable", () => {
     const row = resolved.get("model-a")!;
     expect(row.input).toBe(9_000_000);
     expect(row.output).toBe(price(5_000_000).output);
-    expect(row.cacheWrite5m).toBe(price(5_000_000).cacheWrite5m);
     expect(row.cacheWrite1h).toBe(price(5_000_000).cacheWrite1h);
     expect(row.cacheRead).toBe(price(5_000_000).cacheRead);
   });
@@ -96,7 +93,6 @@ describe("resolvePriceTable", () => {
     expect(row).toEqual({
       input: null,
       output: null,
-      cacheWrite5m: null,
       cacheWrite1h: null,
       cacheRead: null,
       webSearch: 777_777,
@@ -137,7 +133,6 @@ describe("buildPriceRows", () => {
     const row = rows[0]!;
     expect(row.cells.output.isEdited).toBe(true);
     expect(row.cells.input.isEdited).toBe(false);
-    expect(row.cells.cacheWrite5m.isEdited).toBe(false);
     expect(row.isEdited).toBe(true);
   });
 
@@ -187,14 +182,7 @@ describe("buildPriceRows", () => {
     const rows = buildPriceRows([modelTotal("hausmodell-x", 42)], DEFAULTS, new Map());
     const row = rows[0]!;
     expect(row.hasDefault).toBe(false);
-    for (const field of [
-      "input",
-      "output",
-      "cacheWrite5m",
-      "cacheWrite1h",
-      "cacheRead",
-      "webSearch",
-    ] as const) {
+    for (const field of ["input", "output", "cacheWrite1h", "cacheRead", "webSearch"] as const) {
       expect(row.cells[field].value).toBeNull();
     }
   });
@@ -238,10 +226,10 @@ describe("buildPriceRows", () => {
       ],
     ]);
     const rows = buildPriceRows([modelTotal("hausmodell-x", 10)], DEFAULTS, overrides);
-    // cacheWrite5m and webSearch are both still null (no default, no
-    // fallback applied by buildPriceRows), yet isComplete only ranges over
-    // the four editable fields.
-    expect(rows[0]!.cells.cacheWrite5m.value).toBeNull();
+    // webSearch is still null (no default, no fallback applied by
+    // buildPriceRows), yet isComplete only ranges over the four editable
+    // fields.
+    expect(rows[0]!.cells.webSearch.value).toBeNull();
     expect(rows[0]!.isComplete).toBe(true);
   });
 
@@ -430,7 +418,9 @@ describe("encodePriceJson / decodePriceJson", () => {
     expect(decoded.kind).toBe("ok");
     if (decoded.kind === "ok") {
       expect(decoded.overrides.get("model-a")?.get("input")).toBe(9_000_000);
-      expect(decoded.overrides.get("model-a")?.has("cacheWrite5m")).toBe(false);
+      // cacheWrite5m is no longer even a PriceField (S16f) -- it can never be
+      // a Map key, which is exactly the "never read" property under test.
+      expect([...(decoded.overrides.get("model-a")?.keys() ?? [])]).not.toContain("cacheWrite5m");
     }
   });
 
@@ -448,7 +438,7 @@ describe("encodePriceJson / decodePriceJson", () => {
     expect(decoded.kind).toBe("ok");
     if (decoded.kind === "ok") {
       expect(decoded.overrides.get("model-a")?.get("cacheWrite1h")).toBe(77_000_000);
-      expect(decoded.overrides.get("model-a")?.has("cacheWrite5m")).toBe(false);
+      expect([...(decoded.overrides.get("model-a")?.keys() ?? [])]).not.toContain("cacheWrite5m");
     }
   });
 

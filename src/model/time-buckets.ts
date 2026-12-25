@@ -52,3 +52,32 @@ export function monthKey(epochMs: number, zone: ZoneOffsetResolver = utcOffset):
   const { y, m } = shiftedFields(epochMs, zone);
   return `${pad(y, 4)}-${pad(m, 2)}`;
 }
+
+function splitDayKeyString(key: string): { y: number; m: number; d: number } {
+  return { y: Number(key.slice(0, 4)), m: Number(key.slice(5, 7)), d: Number(key.slice(8, 10)) };
+}
+
+/**
+ * "2026-10-01" -> "2026-09-28" (S16e plan §3.1, D6). `Date.UTC` appears here
+ * ONLY to normalise a day one past the start of a month when subtracting the
+ * weekday offset — the key is already expressed in the resolved zone, so
+ * `zone` is never applied a second time. Monday = weekday 1 (ISO); Sunday,
+ * reported by `getUTCDay()` as 0, is remapped to 7 so the subtraction below
+ * is always `weekday - 1` with weekday in 1..7.
+ */
+export function startOfIsoWeek(dayKeyString: string): string {
+  const { y, m, d } = splitDayKeyString(dayKeyString);
+  const asUtc = new Date(Date.UTC(y, m - 1, d));
+  const isoWeekday = asUtc.getUTCDay() === 0 ? 7 : asUtc.getUTCDay();
+  const monday = new Date(Date.UTC(y, m - 1, d - (isoWeekday - 1)));
+  return `${pad(monday.getUTCFullYear(), 4)}-${pad(monday.getUTCMonth() + 1, 2)}-${pad(monday.getUTCDate(), 2)}`;
+}
+
+/**
+ * The Monday of the ISO week containing the instant, as "YYYY-MM-DD" (S16e
+ * plan §3.1, D6). One bucketing rule — `startOfIsoWeek(dayKey(...))` — so a
+ * week can never disagree with the day it contains.
+ */
+export function weekKey(epochMs: number, zone: ZoneOffsetResolver = utcOffset): string {
+  return startOfIsoWeek(dayKey(epochMs, zone));
+}

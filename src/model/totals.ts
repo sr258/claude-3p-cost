@@ -9,13 +9,8 @@ import type { CostTotals, ModelBreakdown, ModelTotal, TokenTotals } from "./repo
 const EMPTY_TOKEN_TOTALS: TokenTotals = Object.freeze({
   inputTokens: 0,
   outputTokens: 0,
-  thinkingTokens: 0,
   cacheCreationInputTokens: 0,
-  cacheCreation1hInputTokens: 0,
-  cacheCreation5mInputTokens: 0,
   cacheReadInputTokens: 0,
-  webSearchRequests: 0,
-  webFetchRequests: 0,
 });
 
 /** All-zero totals. Used for the empty report and as a merge identity. */
@@ -26,7 +21,6 @@ export const EMPTY_TOTALS: CostTotals = Object.freeze({
   numTurns: 0,
   durationMs: 0,
   durationApiMs: 0,
-  subagentsSpawned: 0,
   tokens: EMPTY_TOKEN_TOTALS,
 });
 
@@ -50,16 +44,10 @@ export function createTotalsAccumulator(): TotalsAccumulator {
   let numTurns = 0;
   let durationMs = 0;
   let durationApiMs = 0;
-  let subagentsSpawned = 0;
   let inputTokens = 0;
   let outputTokens = 0;
-  let thinkingTokens = 0;
   let cacheCreationInputTokens = 0;
-  let cacheCreation1hInputTokens = 0;
-  let cacheCreation5mInputTokens = 0;
   let cacheReadInputTokens = 0;
-  let webSearchRequests = 0;
-  let webFetchRequests = 0;
 
   return {
     add(request: RequestRecord): void {
@@ -71,18 +59,10 @@ export function createTotalsAccumulator(): TotalsAccumulator {
       numTurns += request.numTurns;
       durationMs += request.durationMs;
       durationApiMs += request.durationApiMs;
-      if (request.subagents !== null) {
-        subagentsSpawned += request.subagents.spawned;
-      }
       inputTokens += request.usage.inputTokens;
       outputTokens += request.usage.outputTokens;
-      thinkingTokens += request.usage.thinkingTokens;
       cacheCreationInputTokens += request.usage.cacheCreationInputTokens;
-      cacheCreation1hInputTokens += request.usage.cacheCreation1hInputTokens;
-      cacheCreation5mInputTokens += request.usage.cacheCreation5mInputTokens;
       cacheReadInputTokens += request.usage.cacheReadInputTokens;
-      webSearchRequests += request.usage.webSearchRequests;
-      webFetchRequests += request.usage.webFetchRequests;
     },
     merge(other: CostTotals): void {
       costMicroUsd += other.costMicroUsd;
@@ -91,16 +71,10 @@ export function createTotalsAccumulator(): TotalsAccumulator {
       numTurns += other.numTurns;
       durationMs += other.durationMs;
       durationApiMs += other.durationApiMs;
-      subagentsSpawned += other.subagentsSpawned;
       inputTokens += other.tokens.inputTokens;
       outputTokens += other.tokens.outputTokens;
-      thinkingTokens += other.tokens.thinkingTokens;
       cacheCreationInputTokens += other.tokens.cacheCreationInputTokens;
-      cacheCreation1hInputTokens += other.tokens.cacheCreation1hInputTokens;
-      cacheCreation5mInputTokens += other.tokens.cacheCreation5mInputTokens;
       cacheReadInputTokens += other.tokens.cacheReadInputTokens;
-      webSearchRequests += other.tokens.webSearchRequests;
-      webFetchRequests += other.tokens.webFetchRequests;
     },
     get value(): CostTotals {
       return Object.freeze({
@@ -110,17 +84,11 @@ export function createTotalsAccumulator(): TotalsAccumulator {
         numTurns,
         durationMs,
         durationApiMs,
-        subagentsSpawned,
         tokens: Object.freeze({
           inputTokens,
           outputTokens,
-          thinkingTokens,
           cacheCreationInputTokens,
-          cacheCreation1hInputTokens,
-          cacheCreation5mInputTokens,
           cacheReadInputTokens,
-          webSearchRequests,
-          webFetchRequests,
         }),
       });
     },

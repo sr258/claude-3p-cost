@@ -31,7 +31,13 @@ describe("DEFAULT_PRICES", () => {
     expect(DEFAULT_PRICES.size).toBe(16);
   });
 
-  it("every default has all five fields non-null", () => {
+  // Named for the fields rather than their count (S16f plan §8): `PRICE_FIELDS`
+  // held SIX from S16's `webSearch` until S16f removed `cacheWrite5m`, so
+  // "five" would read correctly again by coincidence and hide the change.
+  // This assertion is what keeps `cost-split.ts`'s `unpriced` copy ("no list
+  // price is shipped for …") true: `priceOf(DEFAULT_PRICES, m)` is either
+  // null or fully populated, never partially priced.
+  it("every shipped default has a non-null input, output, cacheWrite1h, cacheRead and webSearch", () => {
     for (const price of DEFAULT_PRICES.values()) {
       for (const field of PRICE_FIELDS) {
         expect(price[field]).not.toBeNull();
@@ -39,9 +45,8 @@ describe("DEFAULT_PRICES", () => {
     }
   });
 
-  it("cache columns are exactly 1.25x, 2.0x and 0.1x the input price", () => {
+  it("cache columns are exactly 2.0x and 0.1x the input price", () => {
     for (const price of DEFAULT_PRICES.values()) {
-      expect(price.cacheWrite5m).toBe(price.input! * 1.25);
       expect(price.cacheWrite1h).toBe(price.input! * 2);
       expect(price.cacheRead).toBe(price.input! * 0.1);
     }
@@ -79,9 +84,6 @@ describe("DEFAULT_PRICE_FALLBACK", () => {
     for (const field of EDITABLE_PRICE_FIELDS) {
       expect(DEFAULT_PRICE_FALLBACK[field]).toBeNull();
     }
-    // cacheWrite5m: no column either, but a bracket input, not an exclusion
-    // predicate (recompute.ts's Q3b) — also left unknown, deliberately.
-    expect(DEFAULT_PRICE_FALLBACK.cacheWrite5m).toBeNull();
     expect(PRICE_FIELDS.every((field) => field in DEFAULT_PRICE_FALLBACK)).toBe(true);
   });
 });

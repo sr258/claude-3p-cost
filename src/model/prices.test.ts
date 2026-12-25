@@ -12,10 +12,10 @@ describe("EDITABLE_PRICE_FIELDS", () => {
     expect(EDITABLE_PRICE_FIELDS).toEqual(["input", "output", "cacheWrite1h", "cacheRead"]);
   });
 
-  it("PRICE_FIELDS still carries cacheWrite5m and webSearch (D1 — recompute.ts's inputs)", () => {
-    expect(PRICE_FIELDS).toContain("cacheWrite5m");
+  it("PRICE_FIELDS still carries webSearch, and no longer cacheWrite5m (S16f removed the bracket)", () => {
     expect(PRICE_FIELDS).toContain("webSearch");
-    expect(PRICE_FIELDS.length).toBe(6);
+    expect(PRICE_FIELDS).not.toContain("cacheWrite5m");
+    expect(PRICE_FIELDS.length).toBe(5);
   });
 });
 

@@ -13,12 +13,10 @@ import { resolveSession } from "../model/project-assignment.js";
 import { buildReport } from "../model/report.js";
 import type { Report } from "../model/report-types.js";
 import { mergeSpaceIndexes, parseSpacesBytes } from "../model/spaces.js";
-import { utcOffset, type ZoneOffsetResolver } from "../model/time-buckets.js";
 import type { Discovery } from "./discovery.js";
 import type { FileSystem } from "./filesystem.js";
 
 export interface ScanOptions {
-  readonly zone?: ZoneOffsetResolver; // defaults to utcOffset, as S5
   /** S13 plan §4.5: threaded into BOTH buildReport calls below. Defaults to ALL_TIME (buildReport's own default). */
   readonly range?: DateRange;
   readonly onProgress?: (done: number, total: number) => void;
@@ -49,7 +47,6 @@ export async function scanDiscovery(
   discovery: Discovery,
   options?: ScanOptions,
 ): Promise<ScanResult> {
-  const zone = options?.zone ?? utcOffset;
   const range = options?.range;
   const problems = createProblemCollector();
   for (const problem of discovery.problems) {
@@ -124,14 +121,14 @@ export async function scanDiscovery(
     options?.onProgress?.(done, total);
 
     if (options?.onPartial && Date.now() - lastPartialAt >= partialIntervalMs) {
-      options.onPartial(buildReport(resolved, problems.problems, { zone, range }));
+      options.onPartial(buildReport(resolved, problems.problems, { range }));
       lastPartialAt = Date.now();
       await yieldToEventLoop();
     }
   }
 
   return {
-    report: buildReport(resolved, problems.problems, { zone, range }),
+    report: buildReport(resolved, problems.problems, { range }),
     sessions: Object.freeze([...resolved]),
     problems: problems.problems,
     problemCount: problems.count,

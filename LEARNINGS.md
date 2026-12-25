@@ -9,6 +9,34 @@ Newest entry first.
 
 ---
 
+- **To find dead code, check each exported symbol for a reader, not the module
+  or the callers that supply a value.** An option can be passed through three
+  layers and never be read at the end, and a kept module can still export a
+  function nobody needs. A function called only by its own test is dead.
+- **`Object.freeze({...})` and `as never` in test data hide removed fields from
+  `tsc`.** Both switch off the excess-property check. After deleting a field from
+  a shared type, search the tests for its name as well.
+- **A test that claims two code paths agree must call both.** Comparing one of
+  them with a fixed number only repeats an existing check and moves with any
+  drift it was meant to catch.
+- **Reusing `CostBarRow` does not bring the table's alignment with it.** Each new
+  table needs its own alignment rules in `src/styles/index.css`; without them the
+  `<th>` default misaligns names and amounts. Only a screenshot shows it.
+- **A bar, chart or popover needs one Playwright test that measures its box.**
+  jsdom has no layout: a bar set to 42% of a cell 0 px wide passes every unit
+  test and is invisible on screen. Check `getBoundingClientRect()` and look at a
+  screenshot.
+- **A sum check cannot see an extra empty bucket.** The total stays right when a
+  time series has one zero step too many. Also pin the number of steps and the
+  last key, and check whether a day-count helper includes both ends before
+  dividing by 7.
+- **Nothing fails when a translation key has no reader.** `tsc` only reports
+  missing keys, so planned deletions and new keys that were never wired up go
+  unnoticed. Search for readers at the end, including plural base names and keys
+  built in template strings such as `prices.json.invalid.*`; a plain search
+  reports those as unused.
+- **A dependency test must compare both values before and after the change.**
+  Merely reading the second value (`void x.value`) can never fail.
 - **Whether a label is safe to show depends on the code that fills it, not the
   code that displays it.** `RootCandidate.label` is a harmless pattern for
   folders found automatically, but the full path for ones added by hand. Check
@@ -411,8 +439,8 @@ Newest entry first.
   `ECONNREFUSED`. Pass `host: "127.0.0.1"` and read the bound port from
   `server.httpServer.address()`.
 - **Reference tree constants**: 1,413,585,188 integer micro-USD, 150 sessions,
-  508 requests, 7 projects, 26 folder groups. Asserted in
-  `src/model/reference-distribution.test.ts`. Pin them rather than re-deriving;
+  508 requests, 7 projects; the cost split at shipped list prices sums to
+  1,448,439,674. Asserted in `src/model/reference-distribution.test.ts`. Pin them rather than re-deriving;
   the tree is gitignored and CI never sees it.
 - **Vitest hides `console.log` from passing tests**: the default reporter
   swallows it, so anything logged "for a human to read" is invisible under

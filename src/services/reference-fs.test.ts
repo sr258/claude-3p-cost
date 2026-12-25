@@ -67,7 +67,6 @@ describe.skipIf(!existsSync(dir))("reference filesystem", () => {
 
     expect(report.totals.requests).toBe(508);
     expect(report.projectGroups).toHaveLength(7);
-    expect(report.folderGroups).toHaveLength(26);
     expect(report.totals.costMicroUsd).toBe(1_413_585_188);
   }, 120_000);
 

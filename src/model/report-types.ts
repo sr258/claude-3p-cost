@@ -6,19 +6,13 @@ import type { RequestRecord } from "./audit-types.js";
 import type { DateRange } from "./date-range.js";
 import type { Problem } from "./problems.js";
 import type { FolderRef, ProjectRef, ScanGaps } from "./project-types.js";
-import type { ToolUseCount } from "./tool-usage.js";
 
 export interface TokenTotals {
   readonly inputTokens: number;
   /** From RESULT lines only — never from an assistant line (MAP.md §4.1). */
   readonly outputTokens: number;
-  readonly thinkingTokens: number;
   readonly cacheCreationInputTokens: number;
-  readonly cacheCreation1hInputTokens: number;
-  readonly cacheCreation5mInputTokens: number;
   readonly cacheReadInputTokens: number;
-  readonly webSearchRequests: number;
-  readonly webFetchRequests: number;
 }
 
 export interface CostTotals {
@@ -31,7 +25,6 @@ export interface CostTotals {
   /** Sum of request durationMs — US-2.1's "total duration". See plan §2 Q6. */
   readonly durationMs: number;
   readonly durationApiMs: number;
-  readonly subagentsSpawned: number;
   readonly tokens: TokenTotals;
 }
 
@@ -87,12 +80,6 @@ export interface SessionRow {
    * `report-privacy.test.ts`.
    */
   readonly requests: readonly RequestRecord[];
-  /**
-   * Tool calls by name, already ranked and frozen by the parser (S12 plan
-   * §2 Q9). The report does NOT re-sort: the ordering is decided once, in
-   * `rankToolUses`. Carries no id, no path and no free text (NFR-6).
-   */
-  readonly toolUses: readonly ToolUseCount[];
   /** Requests this session has that the active range excluded. 0 under ALL_TIME. */
   readonly excludedRequests: number;
   /** excludedRequests > 0 && totals.requests > 0 — "partially included" (US-5.1). */
@@ -100,12 +87,14 @@ export interface SessionRow {
 }
 
 /** The UI maps a "none" kind to a translated label. The model never does. */
-export type GroupLabel =
-  | { readonly kind: "project"; readonly project: ProjectRef }
-  | { readonly kind: "folder"; readonly folder: FolderRef };
+export type GroupLabel = { readonly kind: "project"; readonly project: ProjectRef };
 
 export interface GroupRow {
-  /** `projectKey(...)` or `folderKey(...)`. Stable across rebuilds. */
+  /**
+   * `projectKey(...)`. Stable across rebuilds. Project groups are the only
+   * grouping left: `folderGroups` and `folderKey` both went in S16f, so
+   * this is no longer a key space shared with a second grouping.
+   */
   readonly key: string;
   readonly label: GroupLabel;
   /** Cost descending, sessionId ascending as tie-break. */
@@ -135,16 +124,10 @@ export interface Report {
   readonly sessions: readonly SessionRow[];
   /** US-2.1. Cost descending. */
   readonly projectGroups: readonly GroupRow[];
-  /** US-2.4. Cost descending. */
-  readonly folderGroups: readonly GroupRow[];
   /** US-2.1's total row. */
   readonly totals: CostTotals;
   /** US-2.3, global. */
   readonly models: ModelBreakdown;
-  /** Key ascending. */
-  readonly byDay: readonly TimeBucket[];
-  /** Key ascending. */
-  readonly byMonth: readonly TimeBucket[];
   /** Requests whose timestamp could not be read. See plan §2 Q8. */
   readonly undated: UndatedTotals;
   /** S4's summarizeGaps, passed through unchanged. */

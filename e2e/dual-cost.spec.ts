@@ -15,7 +15,7 @@ import { overviewTree } from "./fixtures/trees.js";
 
 async function gotoOverview(page: Page): Promise<void> {
   await gotoApp(page, { tree: overviewTree, locale: "en" });
-  await page.getByTestId("overview-table").waitFor();
+  await page.getByTestId("project-list").waitFor();
 }
 
 // S16c: a project row opens its own page instead of expanding in place.
@@ -40,25 +40,23 @@ test("enters an own price, then shows both figures and a signed deviation", asyn
   await expect(input).toHaveAttribute("data-edited", "true");
 
   await page.getByTestId("back-link").click();
-  await page.getByTestId("overview-table").waitFor();
+  await page.getByTestId("project-list").waitFor();
 
-  // The dual column is now present, and the own-price cell is marked as
-  // computed (never by colour alone).
-  await expect(page.getByTestId("col-cost-own")).toBeVisible();
-  const ownCells = page.getByTestId("cell-cost-own");
-  await expect(ownCells.first()).toHaveAttribute("data-computed", "true");
-  await expect(ownCells.first()).toContainText("≈"); // the "≈" glyph
+  // S16e US-2.1: the list carries no own-cost column any more — the
+  // headline's own-cost line is the dual display now.
+  await expect(page.getByTestId("headline-own-cost")).toBeVisible();
+  await expect(page.getByTestId("headline-own-cost")).toContainText("≈"); // the "≈" glyph
 
-  // The deviation note states a signed percentage/amount.
-  await expect(page.getByTestId("recompute-deviation")).toBeVisible();
-
-  // The session detail's transparency panel also shows a calculation.
+  // S16f: the session page carries the own-price figure on its own headline
+  // line now — the recomputation panel and its line-by-line table are gone
+  // (US-4.3, withdrawn).
   await openNebula(page);
   const sessionRow = page.getByTestId("session-row").first();
   await sessionRow.getByTestId("session-open").click();
-  const detail = page.getByTestId("session-detail");
-  await expect(detail.getByTestId("recompute-table")).toBeVisible();
-  await expect(detail.getByTestId("recompute-session-deviation")).toBeVisible();
+  const sessionPage = page.getByTestId("session-page");
+  await expect(sessionPage).toBeVisible();
+  await expect(page.getByTestId("headline-own-cost")).toBeVisible();
+  await expect(page.getByTestId("headline-own-cost")).toContainText("≈");
 });
 
 test("clears a price, then reports the exclusion in the overview", async ({ page }) => {
@@ -83,11 +81,9 @@ test("clears a price, then reports the exclusion in the overview", async ({ page
   await expect(outputInput).toHaveValue("");
 
   await page.getByTestId("back-link").click();
-  await page.getByTestId("overview-table").waitFor();
+  await page.getByTestId("project-list").waitFor();
 
-  // The exclusion is reported in the tfoot row and in the prose note.
-  await expect(page.getByTestId("excluded-row")).toBeVisible();
-  await expect(page.getByTestId("recompute-exclusion")).toBeVisible();
-  await expect(page.getByTestId("recompute-exclusion")).toContainText("1");
-  await expect(page.getByTestId("recompute-excluded-models")).toContainText("claude-opus-5");
+  // S16e US-2.1: the exclusion is reported by the headline's ⚠ marker now,
+  // not a `<tfoot>` row or a separate prose note.
+  await expect(page.getByTestId("headline-own-excluded")).toBeVisible();
 });

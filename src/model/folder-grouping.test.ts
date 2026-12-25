@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { basename as pathBasename } from "node:path";
 import { describe, expect, it } from "vitest";
-import { folderKey, folderRefOf, isNetworkDrive, NO_FOLDER_KEY } from "./folder-grouping.js";
+import { folderRefOf, isNetworkDrive } from "./folder-grouping.js";
 import { parseManifestText } from "./manifest.js";
 import { createProblemCollector } from "./problems.js";
 import type { ConnectedFolder } from "./project-types.js";
@@ -9,6 +9,20 @@ import { MANIFEST_USER_SELECTED_FOLDERS_JSON } from "../../test/fixtures/session
 
 function folder(overrides: Partial<ConnectedFolder> = {}): ConnectedFolder {
   return { display: "src", path: "/home/fixture/project-a/src", kind: "local", ...overrides };
+}
+
+/**
+ * `FolderRef.key` for a non-empty folder set. S16f deleted `folderKey`, the
+ * `FolderRef`-to-group-key wrapper with its no-folder sentinel, along with
+ * folder grouping itself; every property it was used to express below — path
+ * over basename, the null-path fallback, manifest order — belongs to
+ * `folderRefOf`'s own `key` and is asserted on that directly now.
+ */
+function keyOf(ref: ReturnType<typeof folderRefOf>): string {
+  if (ref.kind !== "folders") {
+    throw new Error("expected a folder set, got kind none");
+  }
+  return ref.key;
 }
 
 describe("folderRefOf", () => {
@@ -19,13 +33,7 @@ describe("folderRefOf", () => {
   it("two folders with the same basename but different paths get different keys", () => {
     const a = folderRefOf([folder({ display: "src", path: "/home/fixture/project-a/src" })]);
     const b = folderRefOf([folder({ display: "src", path: "/home/fixture/project-b/src" })]);
-    expect(folderKey(a)).not.toBe(folderKey(b));
-  });
-
-  it("the folder key cannot collide with the no-folder bucket", () => {
-    const ref = folderRefOf([folder({ path: "none" })]);
-    expect(folderKey(ref)).not.toBe(NO_FOLDER_KEY);
-    expect(folderKey({ kind: "none" })).toBe(NO_FOLDER_KEY);
+    expect(keyOf(a)).not.toBe(keyOf(b));
   });
 
   it("multiple folders on one session form a single combined bucket", () => {
@@ -44,7 +52,7 @@ describe("folderRefOf", () => {
     const withMatchingPath = folderRefOf([
       folder({ display: "something-else", path: "fallback-name-only" }),
     ]);
-    expect(folderKey(withNullPath)).toBe(folderKey(withMatchingPath));
+    expect(keyOf(withNullPath)).toBe(keyOf(withMatchingPath));
   });
 
   it("manifest order is preserved, so two orderings are two buckets", () => {
@@ -56,7 +64,7 @@ describe("folderRefOf", () => {
       folder({ display: "b", path: "/p/b" }),
       folder({ display: "a", path: "/p/a" }),
     ]);
-    expect(folderKey(ab)).not.toBe(folderKey(ba));
+    expect(keyOf(ab)).not.toBe(keyOf(ba));
   });
 
   it("two same-basename folders parsed from a real manifest get different keys", () => {
@@ -71,7 +79,7 @@ describe("folderRefOf", () => {
     )!;
     const [alpha, beta] = parsed.meta.folders.slice(4);
     expect(alpha.display).toBe(beta.display);
-    expect(folderKey(folderRefOf([alpha]))).not.toBe(folderKey(folderRefOf([beta])));
+    expect(keyOf(folderRefOf([alpha]))).not.toBe(keyOf(folderRefOf([beta])));
   });
 
   it("network-drive kind survives into the FolderRef", () => {

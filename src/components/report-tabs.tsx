@@ -11,6 +11,7 @@
  * (`app.tsx`); this component only renders the tab strip and hands back the
  * ids the caller's `<div role="tabpanel">` must carry.
  */
+import type { ComponentChildren } from "preact";
 import { t } from "../i18n/index.js";
 import type { ReportTab } from "../state/app-state.js";
 
@@ -21,6 +22,8 @@ export interface ReportTabsProps {
   readonly listLabelKey: "tabs.projects" | "tabs.sessions";
   /** A stable prefix so two instances on one page (there is only ever one) never collide. */
   readonly idPrefix: string;
+  /** S16e plan §5.4 (D14): the session sort toggle on a project page's list tab; null elsewhere. */
+  readonly trailing: ComponentChildren | null;
 }
 
 interface TabDef {
@@ -39,7 +42,7 @@ export function panelId(idPrefix: string, tab: ReportTab): string {
 }
 
 export function ReportTabs(props: ReportTabsProps) {
-  const { value, onChange, listLabelKey, idPrefix } = props;
+  const { value, onChange, listLabelKey, idPrefix, trailing } = props;
 
   const tabs: readonly TabDef[] = [
     { key: "list", labelKey: listLabelKey },
@@ -94,6 +97,7 @@ export function ReportTabs(props: ReportTabsProps) {
           </button>
         );
       })}
+      {trailing !== null && <div class="report-tabs__trailing">{trailing}</div>}
     </div>
   );
 }

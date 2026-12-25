@@ -96,18 +96,49 @@ describe("ModelPanel", () => {
     render(
       <ModelPanel breakdown={bd} totals={totalsOf(bd.costMicroUsd)} scope={{ kind: "all" }} />,
     );
-    const bar = screen.getByTestId("model-share-bar");
-    expect(bar.getAttribute("aria-hidden")).toBe("true");
+    const barCell = screen.getByTestId("model-share-bar").closest("td");
+    expect(barCell?.getAttribute("aria-hidden")).toBe("true");
     const cell = screen.getByTestId("cell-model-share");
     expect(cell.textContent).not.toBe("");
   });
 
-  it("renders an unattributed row with no share", () => {
+  it("renders an unattributed row with no share, but still a bar sized by its cost", () => {
     const bd = breakdown([model({ model: "a", costMicroUsd: 100 })]);
     render(<ModelPanel breakdown={bd} totals={totalsOf(140)} scope={{ kind: "all" }} />);
     const row = screen.getByTestId("model-unattributed-row");
     expect(within(row).getByTestId("cell-model-cost")).toBeTruthy();
-    expect(within(row).queryByTestId("model-share-bar")).toBeNull();
+    expect(within(row).getByTestId("cell-model-share").textContent).toBe("");
+    expect(within(row).getByTestId("model-share-bar")).toBeTruthy();
+  });
+
+  it("the bar width scales to the largest row while data-share keeps the true share", () => {
+    // A fixture where the two deliberately differ (LEARNINGS): the second
+    // model has the larger absolute cost but a smaller share once the
+    // unattributed remainder is counted, so a width/share mix-up fails.
+    const bd = breakdown([
+      model({ model: "a", costMicroUsd: 100 }),
+      model({ model: "b", costMicroUsd: 300 }),
+    ]);
+    render(<ModelPanel breakdown={bd} totals={totalsOf(500)} scope={{ kind: "all" }} />);
+    const bars = screen.getAllByTestId("model-share-bar");
+    // Max cost across the two models plus the 100-µUSD unattributed row is
+    // 300 — "b" is the max and renders at full width; "a" at 100/300.
+    expect((bars[0] as HTMLElement).style.width).toBe(`${(100 / 300) * 100}%`);
+    expect((bars[1] as HTMLElement).style.width).toBe("100%");
+    expect(bars[0]!.getAttribute("data-share")).toBe((100 / 400).toFixed(4));
+    expect(bars[1]!.getAttribute("data-share")).toBe((300 / 400).toFixed(4));
+  });
+
+  it("the unattributed row is included in the bar maximum and carries an empty share cell", () => {
+    const bd = breakdown([model({ model: "a", costMicroUsd: 100 })]);
+    // Unattributed remainder (400) is larger than the one model's cost, so
+    // it, not the model, sets the maximum the model's bar scales against.
+    render(<ModelPanel breakdown={bd} totals={totalsOf(500)} scope={{ kind: "all" }} />);
+    const bars = screen.getAllByTestId("model-share-bar");
+    expect((bars[0] as HTMLElement).style.width).toBe(`${(100 / 400) * 100}%`);
+    expect((bars[1] as HTMLElement).style.width).toBe("100%");
+    const unattributedRow = screen.getByTestId("model-unattributed-row");
+    expect(within(unattributedRow).getByTestId("cell-model-share").textContent).toBe("");
   });
 
   it("renders no unattributed row when the two totals agree", () => {
@@ -181,5 +212,24 @@ describe("ModelPanel", () => {
     const enIds = screen.getByTestId("model-panel").querySelectorAll("[data-testid]").length;
 
     expect(enIds).toBe(deIds);
+  });
+
+  it("renders no scope line under the session scope, and one under the other two", () => {
+    const bd = breakdown([model({ model: "claude-opus-5", costMicroUsd: 100 })]);
+    const { unmount } = render(
+      <ModelPanel breakdown={bd} totals={totalsOf(100)} scope={{ kind: "session" }} />,
+    );
+    expect(screen.queryByTestId("model-scope-label")).toBeNull();
+    unmount();
+
+    render(<ModelPanel breakdown={bd} totals={totalsOf(100)} scope={{ kind: "all" }} />);
+    expect(screen.getByTestId("model-scope-label")).toBeTruthy();
+  });
+
+  it("renders no chevron glyph on a model row", () => {
+    const bd = breakdown([model({ model: "claude-opus-5", costMicroUsd: 100 })]);
+    render(<ModelPanel breakdown={bd} totals={totalsOf(100)} scope={{ kind: "all" }} />);
+    const row = screen.getByTestId("model-row");
+    expect(row.querySelectorAll("td")[2]?.textContent).toBe("");
   });
 });

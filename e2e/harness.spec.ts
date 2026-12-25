@@ -31,7 +31,7 @@ test("a multi-line audit log terminates: the fake handle returns null at EOF", a
   );
   // The result line sits mid-file, so this cost only appears if the reader
   // consumed the whole log and stopped cleanly at EOF.
-  await expect(page.getByTestId("total-row").getByTestId("cell-cost")).toHaveText(
+  await expect(page.getByTestId("headline-cost")).toContainText(
     formatCurrency("en", SMOKE_TOTAL_USD),
   );
 });

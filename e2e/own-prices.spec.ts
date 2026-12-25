@@ -12,7 +12,7 @@ import { overviewTree } from "./fixtures/trees.js";
 
 async function gotoOverview(page: Page): Promise<void> {
   await gotoApp(page, { tree: overviewTree, locale: "en" });
-  await page.getByTestId("overview-table").waitFor();
+  await page.getByTestId("project-list").waitFor();
 }
 
 test("switching own prices on, entering a price, and back off again", async ({ page }) => {
@@ -33,7 +33,7 @@ test("switching own prices on, entering a price, and back off again", async ({ p
   await expect(input).toHaveAttribute("data-edited", "true");
 
   await page.getByTestId("back-link").click();
-  await page.getByTestId("overview-table").waitFor();
+  await page.getByTestId("project-list").waitFor();
 
   await expect(page.getByTestId("headline-own-cost")).toBeVisible();
 
@@ -43,7 +43,7 @@ test("switching own prices on, entering a price, and back off again", async ({ p
   await expect(page.getByTestId("price-table-editor")).toHaveCount(0);
 
   await page.getByTestId("back-link").click();
-  await page.getByTestId("overview-table").waitFor();
+  await page.getByTestId("project-list").waitFor();
   await expect(page.getByTestId("headline-own-cost")).toHaveCount(0);
 
   // Switch it on again: the entered value is still there, and so is the
@@ -53,7 +53,7 @@ test("switching own prices on, entering a price, and back off again", async ({ p
   await expect(page.getByTestId("price-input-claude-opus-5-input")).toHaveValue("10");
 
   await page.getByTestId("back-link").click();
-  await page.getByTestId("overview-table").waitFor();
+  await page.getByTestId("project-list").waitFor();
   const ownCost = page.getByTestId("headline-own-cost");
   await expect(ownCost).toBeVisible();
   await expect(ownCost).toContainText("≈"); // the "≈" glyph marks it as computed

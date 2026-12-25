@@ -80,7 +80,6 @@ describe("the empty-state walk", () => {
 
     expect(report.sessions).toHaveLength(0);
     expect(report.projectGroups).toHaveLength(0);
-    expect(report.folderGroups).toHaveLength(0);
     expect(report.totals.costMicroUsd).toBe(0);
     expect(report.totals.requests).toBe(0);
     expect(report.problems).toHaveLength(0);

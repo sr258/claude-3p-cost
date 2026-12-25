@@ -3,7 +3,9 @@ import {
   dayKey,
   monthKey,
   parseTimestamp,
+  startOfIsoWeek,
   utcOffset,
+  weekKey,
   type ZoneOffsetResolver,
 } from "./time-buckets.js";
 
@@ -77,5 +79,39 @@ describe("dayKey and monthKey", () => {
     expect(dayKey(januaryFirst)).toBe("2026-01-01");
     expect(monthKey(januaryFirst)).toBe("2026-01");
     expect(dayKey(januaryFirst) < dayKey(Date.parse("2026-01-10T00:00:00.000Z"))).toBe(true);
+  });
+});
+
+describe("weekKey and startOfIsoWeek", () => {
+  it("weekKey returns the Monday of the week containing the instant", () => {
+    // 2026-09-17 is a Thursday; the ISO week's Monday is 2026-09-14.
+    const epochMs = Date.parse("2026-09-17T12:00:00.000Z");
+    expect(weekKey(epochMs)).toBe("2026-09-14");
+  });
+
+  it("weekKey puts a Sunday into the week that began the previous Monday", () => {
+    // 2026-09-20 is a Sunday; its ISO week began Monday 2026-09-14.
+    const epochMs = Date.parse("2026-09-20T12:00:00.000Z");
+    expect(weekKey(epochMs)).toBe("2026-09-14");
+  });
+
+  it("weekKey respects the injected zone at a local-midnight boundary", () => {
+    // Local 2026-09-21T00:30 in UTC+2 is UTC 2026-09-20T22:30 — a Sunday in
+    // UTC but already Monday locally, so the week key must differ by zone.
+    const epochMs = Date.UTC(2026, 8, 20, 22, 30);
+    const plusTwo: ZoneOffsetResolver = () => 120;
+    expect(weekKey(epochMs, plusTwo)).toBe("2026-09-21");
+    expect(weekKey(epochMs, utcOffset)).toBe("2026-09-14");
+  });
+
+  it("startOfIsoWeek is idempotent on a Monday", () => {
+    expect(startOfIsoWeek("2026-09-14")).toBe("2026-09-14");
+  });
+
+  it("startOfIsoWeek crosses a month and a year boundary", () => {
+    // 2026-10-01 is a Thursday; its Monday is 2026-09-28.
+    expect(startOfIsoWeek("2026-10-01")).toBe("2026-09-28");
+    // 2027-01-01 is a Friday; its Monday is 2026-12-28.
+    expect(startOfIsoWeek("2027-01-01")).toBe("2026-12-28");
   });
 });

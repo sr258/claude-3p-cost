@@ -24,7 +24,6 @@ export type PriceMicroUsdPerRequest = number;
 export interface ModelPrice {
   readonly input: PriceMicroUsdPerMtok | null;
   readonly output: PriceMicroUsdPerMtok | null;
-  readonly cacheWrite5m: PriceMicroUsdPerMtok | null;
   readonly cacheWrite1h: PriceMicroUsdPerMtok | null;
   readonly cacheRead: PriceMicroUsdPerMtok | null;
   /** S16 Q4. Per REQUEST, not per Mtok. */
@@ -35,15 +34,17 @@ export type PriceField = keyof ModelPrice;
 
 /**
  * Fixes the column order everywhere a price is rendered or serialised.
- * `webSearch` is appended LAST, so the five existing columns keep their order
- * (S16 plan §4.1) — every hand-built five-field object literal elsewhere in
- * this codebase now needs a sixth key, which is expected `tsc` fallout, not
- * scope creep (LEARNINGS).
+ * `webSearch` is appended LAST (S16 plan §4.1) — every hand-built field
+ * object literal elsewhere in this codebase now needs this exact key set,
+ * which is expected `tsc` fallout, not scope creep (LEARNINGS). `cacheWrite5m`
+ * was removed in S16f along with the 5-minute bracket that was its only
+ * reader; a stored or imported price file may still carry the key, and it is
+ * ignored, never rejected (`decodePriceJson` iterates `EDITABLE_PRICE_FIELDS`
+ * only, which never included it).
  */
 export const PRICE_FIELDS: readonly PriceField[] = [
   "input",
   "output",
-  "cacheWrite5m",
   "cacheWrite1h",
   "cacheRead",
   "webSearch",
@@ -51,11 +52,9 @@ export const PRICE_FIELDS: readonly PriceField[] = [
 
 /**
  * S16d §3.1: the four columns US-4.2 names, in column order. A SUBSET of
- * `PRICE_FIELDS`, which keeps all six: `recompute.ts` still prices
- * `cacheWrite5m` (its 5-minute bracket, until S16f) and `webSearch` (always
- * at the list price, no column — US-4.2). Only these four are ever read
- * from a stored or imported file, rendered as a column, or recorded as an
- * override.
+ * `PRICE_FIELDS`: `webSearch` (always at the list price, no column — US-4.2)
+ * is excluded. Only these four are ever read from a stored or imported file,
+ * rendered as a column, or recorded as an override.
  */
 export const EDITABLE_PRICE_FIELDS: readonly PriceField[] = [
   "input",
@@ -66,11 +65,10 @@ export const EDITABLE_PRICE_FIELDS: readonly PriceField[] = [
 
 export type PriceUnit = "per-mtok" | "per-request";
 
-/** Drives the editor's per-column unit label and the recompute panel's price column. */
+/** Drives the editor's per-column unit label. */
 export const PRICE_FIELD_UNIT: Readonly<Record<PriceField, PriceUnit>> = {
   input: "per-mtok",
   output: "per-mtok",
-  cacheWrite5m: "per-mtok",
   cacheWrite1h: "per-mtok",
   cacheRead: "per-mtok",
   webSearch: "per-request",

@@ -18,17 +18,14 @@ import {
   sessionLastActivity,
   unattributedCostMicroUsd,
 } from "./report.js";
+import { bucketRows } from "./trend.js";
+import { utcOffset } from "./time-buckets.js";
 
 const EMPTY_USAGE = {
   inputTokens: 0,
   outputTokens: 0,
-  thinkingTokens: 0,
   cacheCreationInputTokens: 0,
   cacheReadInputTokens: 0,
-  cacheCreation1hInputTokens: 0,
-  cacheCreation5mInputTokens: 0,
-  webSearchRequests: 0,
-  webFetchRequests: 0,
 };
 
 function makeModel(overrides: Partial<ModelUsageRecord> = {}): ModelUsageRecord {
@@ -57,7 +54,6 @@ function makeRequest(overrides: Partial<RequestRecord> = {}): RequestRecord {
     isError: false,
     usage: { ...EMPTY_USAGE },
     models: [],
-    subagents: null,
     ...overrides,
   };
 }
@@ -80,7 +76,6 @@ function makeAudit(
     malformedLineCount: 0,
     encoding: null,
     problems: [],
-    toolUses: [],
     ...overrides,
   };
 }
@@ -123,12 +118,9 @@ describe("buildReport", () => {
     const report = buildReport([], []);
     expect(report.sessions).toEqual([]);
     expect(report.projectGroups).toEqual([]);
-    expect(report.folderGroups).toEqual([]);
     expect(report.totals.costMicroUsd).toBe(0);
     expect(report.totals.requests).toBe(0);
     expect(report.models).toEqual({ models: [], costMicroUsd: 0 });
-    expect(report.byDay).toEqual([]);
-    expect(report.byMonth).toEqual([]);
     expect(report.undated).toEqual({ requests: 0, costMicroUsd: 0 });
   });
 
@@ -148,21 +140,7 @@ describe("buildReport", () => {
     expect(report.totals.costMicroUsd).toBe(357_000);
   });
 
-  it("folder group totals sum exactly to the report total", () => {
-    const folderA: ConnectedFolder[] = [{ display: "a", path: "/p/a", kind: "local" }];
-    const folderB: ConnectedFolder[] = [{ display: "b", path: "/p/b", kind: "local" }];
-    const sessions = [
-      makeSession("s1", [makeRequest({ costMicroUsd: 40_000 })], { folders: folderA }),
-      makeSession("s2", [makeRequest({ costMicroUsd: 60_000 })], { folders: folderB }),
-      makeSession("s3", [makeRequest({ costMicroUsd: 5_000 })]),
-    ];
-    const report = buildReport(sessions, []);
-    const sumOfGroups = report.folderGroups.reduce((sum, g) => sum + g.totals.costMicroUsd, 0);
-    expect(sumOfGroups).toBe(report.totals.costMicroUsd);
-    expect(report.folderGroups).toHaveLength(3);
-  });
-
-  it("every session appears in exactly one project group and exactly one folder group", () => {
+  it("every session appears in exactly one project group", () => {
     const sessions = [
       makeSession("s1", [makeRequest({ costMicroUsd: 1 })], {
         project: { kind: "named", spaceId: "p1", name: "One" },
@@ -174,9 +152,7 @@ describe("buildReport", () => {
       (n, g) => n + g.sessionCount,
       0,
     );
-    const totalSessionsInFolderGroups = report.folderGroups.reduce((n, g) => n + g.sessionCount, 0);
     expect(totalSessionsInProjectGroups).toBe(sessions.length);
-    expect(totalSessionsInFolderGroups).toBe(sessions.length);
   });
 
   it("groups are sorted by cost descending with a stable tie-break", () => {
@@ -250,6 +226,8 @@ describe("buildReport", () => {
   });
 
   it("day buckets plus undated cost equal the report total", () => {
+    // Report.byDay/byMonth are gone (S16f); `bucketRows` (trend.ts) is the
+    // one bucketing rule, called directly here on `report.sessions`.
     const sessions = [
       makeSession("s1", [
         makeRequest({ costMicroUsd: 10_000, timestamp: "2026-01-01T00:00:00.000Z" }),
@@ -257,7 +235,8 @@ describe("buildReport", () => {
       ]),
     ];
     const report = buildReport(sessions, []);
-    const dayTotal = report.byDay.reduce((sum, b) => sum + b.costMicroUsd, 0);
+    const { buckets } = bucketRows(report.sessions, "day", utcOffset);
+    const dayTotal = buckets.reduce((sum, b) => sum + b.costMicroUsd, 0);
     expect(dayTotal + report.undated.costMicroUsd).toBe(report.totals.costMicroUsd);
   });
 
@@ -270,10 +249,12 @@ describe("buildReport", () => {
       ]),
     ];
     const report = buildReport(sessions, []);
-    const dayTotal = report.byDay.reduce((sum, b) => sum + b.costMicroUsd, 0);
-    const monthTotal = report.byMonth.reduce((sum, b) => sum + b.costMicroUsd, 0);
+    const { buckets: dayBuckets } = bucketRows(report.sessions, "day", utcOffset);
+    const { buckets: monthBuckets } = bucketRows(report.sessions, "month", utcOffset);
+    const dayTotal = dayBuckets.reduce((sum, b) => sum + b.costMicroUsd, 0);
+    const monthTotal = monthBuckets.reduce((sum, b) => sum + b.costMicroUsd, 0);
     expect(monthTotal).toBe(dayTotal);
-    expect(report.byMonth).toEqual([
+    expect(monthBuckets).toEqual([
       expect.objectContaining({ key: "2026-01", costMicroUsd: 15_000 }),
       expect.objectContaining({ key: "2026-02", costMicroUsd: 7_000 }),
     ]);
@@ -405,82 +386,6 @@ describe("buildReport", () => {
     expect(groupsDesc.map((g) => g.key)).toEqual(["new", "old", "undated"]);
   });
 
-  it("sorts sessions by title ascending and descending with the injected comparator", () => {
-    const sessions = [
-      makeSession("s-mike", [makeRequest()], { meta: { title: "Mike" } }),
-      makeSession("s-alpha", [makeRequest()], { meta: { title: "Alpha" } }),
-      makeSession("s-zulu", [makeRequest()], { meta: { title: "Zulu" } }),
-    ];
-    const report = buildReport(sessions, []);
-
-    const asc = [...report.sessions].sort(compareSessionRows("title", "asc"));
-    const desc = [...report.sessions].sort(compareSessionRows("title", "desc"));
-    expect(asc.map((s) => s.title)).toEqual(["Alpha", "Mike", "Zulu"]);
-    expect(desc.map((s) => s.title)).toEqual(["Zulu", "Mike", "Alpha"]);
-  });
-
-  it("uses the injected text comparator rather than the code-unit default", () => {
-    // Without this case nothing proves `options.compareText` is consulted at
-    // all: the default and an Intl.Collator agree on every ASCII fixture, so
-    // an implementation that ignored the option would pass every other title
-    // test here (LEARNINGS: build a test so the wrong implementation gives a
-    // different answer). The injected comparator is deliberately the REVERSE
-    // of code-unit order, which no default can produce.
-    const sessions = [
-      makeSession("s-alpha", [makeRequest()], { meta: { title: "Alpha" } }),
-      makeSession("s-mike", [makeRequest()], { meta: { title: "Mike" } }),
-      makeSession("s-zulu", [makeRequest()], { meta: { title: "Zulu" } }),
-    ];
-    const report = buildReport(sessions, []);
-    const reversed = (a: string, b: string): number => (a < b ? 1 : a > b ? -1 : 0);
-
-    const asc = [...report.sessions].sort(
-      compareSessionRows("title", "asc", { compareText: reversed }),
-    );
-    expect(asc.map((s) => s.title)).toEqual(["Zulu", "Mike", "Alpha"]);
-  });
-
-  it("the default title comparator orders by code unit, not host locale", () => {
-    // "Ärger" starts with U+00C4, which sorts AFTER "Z" (U+005A) in code-unit
-    // order, but before it under German collation. The default must give the
-    // code-unit answer; only an injected Intl.Collator may give the other.
-    const sessions = [
-      makeSession("s-umlaut", [makeRequest()], { meta: { title: "Ärger" } }),
-      makeSession("s-zulu", [makeRequest()], { meta: { title: "Zulu" } }),
-    ];
-    const report = buildReport(sessions, []);
-
-    const asc = [...report.sessions].sort(compareSessionRows("title", "asc"));
-    expect(asc.map((s) => s.title)).toEqual(["Zulu", "Ärger"]);
-  });
-
-  it("an empty title sorts last in both directions", () => {
-    const sessions = [
-      makeSession("s-untitled", [makeRequest()], { meta: { title: "" } }),
-      makeSession("s-alpha", [makeRequest()], { meta: { title: "Alpha" } }),
-      makeSession("s-zulu", [makeRequest()], { meta: { title: "Zulu" } }),
-    ];
-    const report = buildReport(sessions, []);
-
-    const asc = [...report.sessions].sort(compareSessionRows("title", "asc"));
-    const desc = [...report.sessions].sort(compareSessionRows("title", "desc"));
-    expect(asc.map((s) => s.sessionId)).toEqual(["s-alpha", "s-zulu", "s-untitled"]);
-    expect(desc.map((s) => s.sessionId)).toEqual(["s-zulu", "s-alpha", "s-untitled"]);
-  });
-
-  it("the title sort is stable on equal titles via sessionId", () => {
-    const sessions = [
-      makeSession("s-b", [makeRequest()], { meta: { title: "Same" } }),
-      makeSession("s-a", [makeRequest()], { meta: { title: "Same" } }),
-    ];
-    const report = buildReport(sessions, []);
-
-    const asc = [...report.sessions].sort(compareSessionRows("title", "asc"));
-    const desc = [...report.sessions].sort(compareSessionRows("title", "desc"));
-    expect(asc.map((s) => s.sessionId)).toEqual(["s-a", "s-b"]);
-    expect(desc.map((s) => s.sessionId)).toEqual(["s-a", "s-b"]);
-  });
-
   it("sessionLastActivity prefers the manifest value over the audit timestamp", () => {
     const session = makeSession("s1", [makeRequest({ timestamp: "2020-01-01T00:00:00.000Z" })], {
       meta: { lastActivityAt: 5_000 },
@@ -557,7 +462,7 @@ describe("buildReport", () => {
       expect(report.sessions[0]!.openRequests).toBe(1);
     });
 
-    it("keeping the request list changes no total, bucket or group", () => {
+    it("keeping the request list changes no total or group", () => {
       const sessions = [
         makeSession(
           "s1",
@@ -566,58 +471,10 @@ describe("buildReport", () => {
         ),
       ];
       const report = buildReport(sessions, []);
-      // Same totals, group and day-bucket figures as before `requests` was
-      // added to `SessionRow` -- restoring the list changes no aggregate.
+      // Same totals and group figures as before `requests` was added to
+      // `SessionRow` -- restoring the list changes no aggregate.
       expect(report.totals.costMicroUsd).toBe(100_000);
       expect(report.projectGroups[0]!.totals.costMicroUsd).toBe(100_000);
-      expect(report.byDay).toEqual([
-        expect.objectContaining({ key: "2026-01-01", costMicroUsd: 100_000, requests: 1 }),
-      ]);
-    });
-  });
-
-  describe("SessionRow.toolUses (S12 plan §4.4, §5, §6)", () => {
-    const toolUses = [
-      { name: "Bash", calls: 3 },
-      { name: "Read", calls: 1 },
-    ];
-
-    it("carries the parser's ranked counts", () => {
-      const session = makeSession("s1", [makeRequest()]);
-      const audit = { ...session.audit, toolUses };
-      const report = buildReport([{ ...session, audit }], []);
-      expect(report.sessions[0]!.toolUses).toEqual(toolUses);
-    });
-
-    it("is frozen and not re-sorted by the report", () => {
-      // Deliberately NOT calls-descending: proves the report passes the
-      // parser's order through rather than re-deriving it.
-      const unsorted = Object.freeze([
-        { name: "Read", calls: 1 },
-        { name: "Bash", calls: 3 },
-      ]);
-      const session = makeSession("s1", [makeRequest()]);
-      const audit = { ...session.audit, toolUses: unsorted };
-      const report = buildReport([{ ...session, audit }], []);
-      expect(report.sessions[0]!.toolUses).toEqual(unsorted);
-      expect(report.sessions[0]!.toolUses).toBe(unsorted);
-      expect(Object.isFrozen(report.sessions[0]!.toolUses)).toBe(true);
-    });
-
-    it("adding tool counts changes no total, bucket or group", () => {
-      const session = makeSession(
-        "s1",
-        [makeRequest({ costMicroUsd: 100_000, timestamp: "2026-01-01T00:00:00.000Z" })],
-        { project: { kind: "named", spaceId: "p1", name: "One" } },
-      );
-      const audit = { ...session.audit, toolUses };
-      const report = buildReport([{ ...session, audit }], []);
-      expect(report.totals.costMicroUsd).toBe(100_000);
-      expect(report.totals.requests).toBe(1);
-      expect(report.projectGroups[0]!.totals.costMicroUsd).toBe(100_000);
-      expect(report.byDay).toEqual([
-        expect.objectContaining({ key: "2026-01-01", costMicroUsd: 100_000, requests: 1 }),
-      ]);
     });
   });
 
@@ -658,7 +515,6 @@ describe("buildReport", () => {
       const report = buildReport([fixtureSession()], [], { range: janRange });
       expect(report.sessions).toEqual([]);
       expect(report.projectGroups).toEqual([]);
-      expect(report.folderGroups).toEqual([]);
     });
 
     it("group session counts still sum to report.sessions.length under a filter", () => {
@@ -686,16 +542,16 @@ describe("buildReport", () => {
       ];
       const report = buildReport(sessions, [], { range: marchRange });
       const projectSum = report.projectGroups.reduce((n, g) => n + g.sessionCount, 0);
-      const folderSum = report.folderGroups.reduce((n, g) => n + g.sessionCount, 0);
       expect(report.sessions.length).toBe(2);
       expect(projectSum).toBe(report.sessions.length);
-      expect(folderSum).toBe(report.sessions.length);
     });
 
     it("byDay and byMonth contain only in-range requests under a filter", () => {
       const report = buildReport([fixtureSession()], [], { range: marchRange });
-      expect(report.byDay.map((b) => b.key)).toEqual(["2026-03-30", "2026-03-31"]);
-      expect(report.byMonth.map((b) => b.key)).toEqual(["2026-03"]);
+      const { buckets: dayBuckets } = bucketRows(report.sessions, "day", utcOffset);
+      const { buckets: monthBuckets } = bucketRows(report.sessions, "month", utcOffset);
+      expect(dayBuckets.map((b) => b.key)).toEqual(["2026-03-30", "2026-03-31"]);
+      expect(monthBuckets.map((b) => b.key)).toEqual(["2026-03"]);
     });
 
     it("a partial session's model breakdown covers only its in-range requests", () => {
@@ -809,17 +665,19 @@ describe("buildReport", () => {
       const jump = Date.parse("2026-03-29T01:00:00.000Z");
       const zone: ZoneOffsetResolver = (ms) => (ms < jump ? -60 : 120);
 
-      const report = buildReport([session], [], { zone });
+      const report = buildReport([session], []);
+      const { buckets } = bucketRows(report.sessions, "day", zone);
 
-      expect(report.byDay.map((b) => b.key)).toEqual(["2026-03-28", "2026-03-29"]);
-      expect(report.byDay.map((b) => b.costMicroUsd)).toEqual([1_000_000, 2_000_000]);
+      expect(buckets.map((b) => b.key)).toEqual(["2026-03-28", "2026-03-29"]);
+      expect(buckets.map((b) => b.costMicroUsd)).toEqual([1_000_000, 2_000_000]);
     });
   });
 
   describe("byDay/byMonth via bucketRows (S14 plan §2 Q9, §6)", () => {
-    it("byDay and byMonth still match hand-pinned bucket values after the buildTrend refactor", () => {
+    it("day and month buckets still match hand-pinned values, computed via bucketRows over report.sessions", () => {
       // Hand-computed expectations, NOT an equality against `bucketRows`
       // (LEARNINGS: a "sums to N" invariant / self-equality is a tautology).
+      // S16f removed Report.byDay/byMonth; bucketRows is called directly.
       const sessions = [
         makeSession("s1", [
           makeRequest({ timestamp: "2026-01-05T10:00:00.000Z", costMicroUsd: 1_000 }),
@@ -828,35 +686,27 @@ describe("buildReport", () => {
         ]),
       ];
       const report = buildReport(sessions, []);
-      expect(report.byDay).toEqual([
+      const { buckets: dayBuckets } = bucketRows(report.sessions, "day", utcOffset);
+      const { buckets: monthBuckets } = bucketRows(report.sessions, "month", utcOffset);
+      expect(dayBuckets).toEqual([
         expect.objectContaining({ key: "2026-01-05", costMicroUsd: 3_000, requests: 2 }),
         expect.objectContaining({ key: "2026-02-01", costMicroUsd: 5_000, requests: 1 }),
       ]);
-      expect(report.byMonth).toEqual([
+      expect(monthBuckets).toEqual([
         expect.objectContaining({ key: "2026-01", costMicroUsd: 3_000, requests: 2 }),
         expect.objectContaining({ key: "2026-02", costMicroUsd: 5_000, requests: 1 }),
       ]);
     });
 
-    // NOTE (review, S14): the plan's test 14 was "byDay is computed before the
-    // bounded-range zero-request drop". That ordering is NOT observable — the
-    // drop criterion IS `totals.requests === 0`, which is exactly
-    // `SessionRow.requests.length === 0`, so a dropped row contributes nothing
-    // to any bucket under either ordering and no fixture can separate them.
-    // The title below says what this test actually guards; the ordering itself
-    // is documented in `buildReport` and only becomes testable if the drop
-    // rule ever starts dropping rows that still carry requests.
     it("byDay buckets only range-surviving requests, never the session's unfiltered audit records", () => {
       // A session whose ONLY request falls outside the bounded range is
-      // dropped entirely from `report.sessions` (totals.requests === 0).
-      // `bucketRows` is called on the pre-drop row array (S14 plan §4.2), and
-      // that row's `SessionRow.requests` is already empty by the time it
-      // gets there -- the per-request filter in `buildSessionRow` runs
-      // first, so the excluded request's day can never appear in `byDay`
-      // regardless of drop ordering. A wrong implementation that instead
-      // bucketed from the session's UNFILTERED `audit.requests` (skipping
-      // the per-request range filter) would leak the excluded request's day
-      // into `byDay` -- that is what this fixture and assertion catch.
+      // dropped entirely from `report.sessions` (totals.requests === 0), so
+      // its request's day can never appear in a bucket computed over
+      // `report.sessions` regardless of drop ordering. A wrong
+      // implementation that instead bucketed from the session's UNFILTERED
+      // `audit.requests` (skipping the per-request range filter) would leak
+      // the excluded request's day in -- that is what this fixture and
+      // assertion catch.
       const marchRange: DateRange = {
         fromMs: Date.parse("2026-03-01T00:00:00.000Z"),
         toMs: Date.parse("2026-04-01T00:00:00.000Z"),
@@ -874,13 +724,14 @@ describe("buildReport", () => {
         ),
       ];
       const report = buildReport(sessions, [], { range: marchRange });
+      const { buckets } = bucketRows(report.sessions, "day", utcOffset);
 
       expect(report.sessions.map((s) => s.sessionId)).toEqual(["survives"]);
-      expect(report.byDay).toEqual([
+      expect(buckets).toEqual([
         expect.objectContaining({ key: "2026-03-10", costMicroUsd: 100, requests: 1 }),
       ]);
-      // The dropped session's January request must never leak into byDay.
-      expect(report.byDay.map((b) => b.key)).not.toContain("2026-01-01");
+      // The dropped session's January request must never leak into the bucket.
+      expect(buckets.map((b) => b.key)).not.toContain("2026-01-01");
     });
   });
 });

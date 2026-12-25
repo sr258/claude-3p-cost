@@ -19,10 +19,15 @@ export interface ConnectedFolder {
 }
 
 /**
- * US-2.4's folder bucketing. The sibling of `ProjectRef`: a discriminated kind,
+ * US-2.4's folder identity. The sibling of `ProjectRef`: a discriminated kind,
  * never a nullable name, because the UI translates "no connected folder" and
- * the model layer never imports `src/i18n/`. One session belongs to exactly one
- * bucket, keyed on its whole folder SET — see S5 plan §2 Q4.
+ * the model layer never imports `src/i18n/`. `key` identifies a session's
+ * whole folder SET — see S5 plan §2 Q4.
+ *
+ * S16f: this no longer buckets anything. Folder grouping and `folderKey` are
+ * gone; a `FolderRef` now only reaches `SessionRow.folder`, which drives the
+ * session row's folder display (US-2.4) and, later, S19's export — where
+ * `ConnectedFolder.path` is sensitive and must be stripped.
  */
 export type FolderRef =
   | { readonly kind: "none" }

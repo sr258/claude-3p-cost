@@ -20,55 +20,46 @@ describe("GapIndicators", () => {
     locale.value = "en";
   });
 
-  it("renders the open-request count together with its explanation", () => {
+  it("renders one sentence per non-zero gap", () => {
     render(
+      <GapIndicators
+        gaps={gaps({ openRequests: 14, sessionsWithoutManifest: 2, archivedSessions: 3 })}
+        rangeActive={true}
+        undatedExcluded={4}
+      />,
+    );
+    expect(screen.getByTestId("gap-open-requests")).toBeTruthy();
+    expect(screen.getByTestId("gap-sessions-without-manifest")).toBeTruthy();
+    expect(screen.getByTestId("gap-archived-sessions")).toBeTruthy();
+    expect(screen.getByTestId("gap-undated-excluded")).toBeTruthy();
+  });
+
+  it("renders nothing at all when every count is zero", () => {
+    const { container } = render(
+      <GapIndicators gaps={gaps()} rangeActive={false} undatedExcluded={0} />,
+    );
+    expect(container.textContent).toBe("");
+    expect(screen.queryByTestId("gap-indicators")).toBeNull();
+  });
+
+  it("the open-request sentence carries the not-recorded explanation and, while a range is active, the unfiltered qualifier", () => {
+    const { unmount } = render(
       <GapIndicators gaps={gaps({ openRequests: 14 })} rangeActive={false} undatedExcluded={0} />,
     );
-    const chip = screen.getByTestId("gap-open-requests");
-    expect(chip.textContent).toContain("14");
-    expect(chip.textContent?.length).toBeGreaterThan(2);
-  });
+    const inactive = screen.getByTestId("gap-open-requests").textContent ?? "";
+    expect(inactive).toContain("14");
+    expect(inactive).not.toContain("(");
+    unmount();
 
-  it("renders the sessions-without-manifest count together with their cost", () => {
     render(
-      <GapIndicators
-        gaps={gaps({ sessionsWithoutManifest: 2, costMicroUsdWithoutManifest: 18_400_000 })}
-        rangeActive={false}
-        undatedExcluded={0}
-      />,
+      <GapIndicators gaps={gaps({ openRequests: 14 })} rangeActive={true} undatedExcluded={0} />,
     );
-    const chip = screen.getByTestId("gap-sessions-without-manifest");
-    expect(chip.textContent).toContain("2");
-    expect(chip.textContent).toContain(formatCurrency("en", 18.4));
+    const active = screen.getByTestId("gap-open-requests").textContent ?? "";
+    expect(active).toContain("14");
+    expect(active.length).toBeGreaterThan(inactive.length);
   });
 
-  it("renders the archived-session count", () => {
-    render(
-      <GapIndicators
-        gaps={gaps({ archivedSessions: 3 })}
-        rangeActive={false}
-        undatedExcluded={0}
-      />,
-    );
-    expect(screen.getByTestId("gap-archived-sessions").textContent).toContain("3");
-  });
-
-  it("omits an indicator whose count is zero", () => {
-    render(
-      <GapIndicators gaps={gaps({ openRequests: 5 })} rangeActive={false} undatedExcluded={0} />,
-    );
-    expect(screen.queryByTestId("gap-sessions-without-manifest")).toBeNull();
-    expect(screen.queryByTestId("gap-archived-sessions")).toBeNull();
-    expect(screen.queryByTestId("gap-none")).toBeNull();
-  });
-
-  it("renders the no-gaps state when every count is zero", () => {
-    render(<GapIndicators gaps={gaps()} rangeActive={false} undatedExcluded={0} />);
-    expect(screen.getByTestId("gap-none")).toBeTruthy();
-    expect(screen.queryByTestId("gap-open-requests")).toBeNull();
-  });
-
-  it("formats the missing-manifest cost through the currency formatter", () => {
+  it("the missing-manifest sentence carries the cost through the currency formatter", () => {
     locale.value = "de";
     render(
       <GapIndicators
@@ -82,7 +73,7 @@ describe("GapIndicators", () => {
     );
   });
 
-  it("renders the undated-excluded line only while a range is active (Q9)", () => {
+  it("the undated-excluded sentence appears only while a range is active", () => {
     const { unmount } = render(
       <GapIndicators gaps={gaps()} rangeActive={true} undatedExcluded={4} />,
     );
@@ -93,16 +84,25 @@ describe("GapIndicators", () => {
     expect(screen.queryByTestId("gap-undated-excluded")).toBeNull();
   });
 
-  it("labels an open-request count as unfiltered only while a range is active (Q10)", () => {
-    const { unmount } = render(
-      <GapIndicators gaps={gaps({ openRequests: 2 })} rangeActive={true} undatedExcluded={0} />,
-    );
-    expect(screen.getByTestId("gap-open-requests-unfiltered")).toBeTruthy();
-    unmount();
-
+  it("the archived-session sentence appears on its own", () => {
     render(
-      <GapIndicators gaps={gaps({ openRequests: 2 })} rangeActive={false} undatedExcluded={0} />,
+      <GapIndicators
+        gaps={gaps({ archivedSessions: 3 })}
+        rangeActive={false}
+        undatedExcluded={0}
+      />,
     );
-    expect(screen.queryByTestId("gap-open-requests-unfiltered")).toBeNull();
+    expect(screen.getByTestId("gap-archived-sessions").textContent).toContain("3");
+    expect(screen.queryByTestId("gap-open-requests")).toBeNull();
+    expect(screen.queryByTestId("gap-sessions-without-manifest")).toBeNull();
+    expect(screen.queryByTestId("gap-undated-excluded")).toBeNull();
+  });
+
+  it("omits an indicator whose own count is zero while another gap is present", () => {
+    render(
+      <GapIndicators gaps={gaps({ openRequests: 5 })} rangeActive={false} undatedExcluded={0} />,
+    );
+    expect(screen.queryByTestId("gap-sessions-without-manifest")).toBeNull();
+    expect(screen.queryByTestId("gap-archived-sessions")).toBeNull();
   });
 });

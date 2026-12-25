@@ -18,6 +18,10 @@ import { buildReport } from "./report.js";
 import { mergeSpaceIndexes, parseSpacesBytes } from "./spaces.js";
 import type { ParsedManifest } from "./project-types.js";
 import { recomputeSessions } from "./recompute.js";
+import { buildCostSplit } from "./cost-split.js";
+import { ALL_TIME } from "./date-range.js";
+import { utcOffset } from "./time-buckets.js";
+import { buildChartSeries } from "./trend.js";
 
 const repoRoot = process.cwd();
 const dir = process.env.CLAUDE3P_REFERENCE_DIR ?? join(repoRoot, "reference-material");
@@ -106,19 +110,7 @@ describe.skipIf(!existsSync(dir))("reference distribution", () => {
     expect(Math.round(report.totals.costMicroUsd / 10_000) / 100).toBe(1413.59);
     // Measured in S5, not independently confirmed against what Claude Desktop
     // displays — unlike the seven projects above. Pinned so it cannot drift.
-    expect(report.folderGroups).toHaveLength(26);
     expect(report.totals.costMicroUsd).toBe(1_413_585_188);
-
-    // S12 plan §7: reading A's tool-call count on the reference tree. Readings
-    // B and C (§2 Q1) would give 5,771 and 5,403 respectively -- this pin is
-    // the cheapest standing proof nobody later "simplifies" the dedup key.
-    const toolCalls = report.sessions.reduce(
-      (sum, s) => sum + s.toolUses.reduce((n, tool) => n + tool.calls, 0),
-      0,
-    );
-    expect(toolCalls).toBe(7504);
-    expect(report.sessions.filter((s) => s.toolUses.length > 0)).toHaveLength(135);
-    expect(Math.max(...report.sessions.map((s) => s.toolUses.length))).toBe(20);
 
     // S15 plan §6: with [1m] defaults shipped (Q1), every model actually
     // seen in this real tree has a COMPLETE default — every one of the five
@@ -138,24 +130,59 @@ describe.skipIf(!existsSync(dir))("reference distribution", () => {
     // recomputation under the shipped defaults. Every model in this real tree
     // has a complete shipped default (asserted just above), so
     // `recomputeSessions` never excludes a session here — this is the "own
-    // price, 1h + web search column" and "5-minute bracket" figures, not a
-    // test of the exclusion rule (that is inert on real data and covered by
-    // synthetic fixtures instead, per LEARNINGS).
+    // price, 1h + web search column" figure, not a test of the exclusion rule
+    // (that is inert on real data and covered by synthetic fixtures instead,
+    // per LEARNINGS). S16f removes the 5-minute bracket entirely; the figure
+    // below is the one that survives, unchanged by that removal.
     //
-    // These are the plan's §5.8 figures, derived independently during
-    // planning, and the pipeline now reproduces them to the micro-USD. It
-    // did NOT at first: an earlier `recomputeSessions` pooled the included
-    // sessions' token counts and priced the pool once, which is 22 µUSD
-    // below Q7's "sum of the included sessions' figures" on this tree (and
-    // 40 µUSD on the bracket). The gap was the rounding order, and it was
-    // the implementation's, not the plan's — the agreement below is the
-    // cross-check that says so.
+    // This is the plan's §5.8 figure, derived independently during planning,
+    // and the pipeline now reproduces it to the micro-USD. It did NOT at
+    // first: an earlier `recomputeSessions` pooled the included sessions'
+    // token counts and priced the pool once, which is 22 µUSD below Q7's
+    // "sum of the included sessions' figures" on this tree. The gap was the
+    // rounding order, and it was the implementation's, not the plan's — the
+    // agreement below is the cross-check that says so.
     const recomputation = recomputeSessions(report.sessions, DEFAULT_PRICES);
     expect(recomputation.excluded.sessions).toBe(0);
-    expect(recomputation.listCostMicroUsd).toBe(report.totals.costMicroUsd);
     expect(recomputation.costMicroUsd).toBe(1_448_439_674);
-    expect(recomputation.bracket).not.toBeNull();
-    expect(recomputation.bracket!.costMicroUsd).toBe(1_249_165_035);
+
+    // S16f plan §3.3: the SPLIT's own real-data pin — the quantity US-3.1
+    // actually displays, summed over every session, not the own-price
+    // recomputation above. The two arithmetics are expected to coincide here
+    // (both round per session per model), but `buildCostSplit` is a separate
+    // code path with its own category aggregation, web-search drop rule and
+    // classification, and nothing else in the suite prices real token counts
+    // through it. Compared EXACTLY; a mismatch is stop-and-report, never a
+    // re-pin (LEARNINGS: two numbers that agree "to within a rounding error"
+    // have not agreed).
+    let splitTotalMicroUsd = 0;
+    let unpricedSessions = 0;
+    let noModelDataSessions = 0;
+    let unattributedMicroUsd = 0;
+    for (const session of report.sessions) {
+      const split = buildCostSplit(session.models, session.totals.costMicroUsd, DEFAULT_PRICES);
+      if (split.kind === "ok") {
+        splitTotalMicroUsd += split.estimatedTotalMicroUsd;
+        unattributedMicroUsd += split.unattributedCostMicroUsd;
+      } else if (split.kind === "unpriced") {
+        unpricedSessions += 1;
+      } else if (split.kind === "noModelData") {
+        noModelDataSessions += 1;
+      }
+    }
+    expect(splitTotalMicroUsd).toBe(1_448_439_674);
+    // §3.2: the real tree contains no unpriced model, no session with result
+    // lines but no `modelUsage`, and no unattributed remainder at all — so
+    // those three branches have NO real-data coverage and are tested only by
+    // the synthetic fixtures in `cost-split.test.ts`. Pinned here so that
+    // stays a stated fact rather than an assumption.
+    expect(unpricedSessions).toBe(0);
+    expect(noModelDataSessions).toBe(0);
+    expect(unattributedMicroUsd).toBe(0);
+    // §3.1: the split at the 1-hour cache-write rate overshoots the measured
+    // total by +2.47 %. That residual is the reason for every "≈" on the page
+    // and is never scaled away.
+    expect(splitTotalMicroUsd).toBeGreaterThan(report.totals.costMicroUsd);
 
     // S16c §3.4: the real-data companion to the synthetic duplicate fixture
     // in `report.test.ts`'s "findSession reports the count when two rows
@@ -166,5 +193,19 @@ describe.skipIf(!existsSync(dir))("reference distribution", () => {
     // that actually exercises `findSession`'s "ambiguous" branch).
     const sessionIds = report.sessions.map((s) => s.sessionId);
     expect(new Set(sessionIds).size).toBe(sessionIds.length);
+
+    // S16e plan §8.5: "Alles" shows 1,413.59 USD through the CHART, not only
+    // through `report.totals`. The reference tree spans 2026-08-03 to
+    // 2026-09-14 (43 days), so the chart picks "day" granularity and draws
+    // 43 points. An exact integer identity — never "within a rounding
+    // error" (LEARNINGS) — proves the chart neither invents nor loses money
+    // under "Alles".
+    const chartSeries = buildChartSeries(report.sessions, utcOffset, ALL_TIME);
+    expect(chartSeries.granularity).toBe("day");
+    expect(chartSeries.points).toHaveLength(43);
+    const chartSum =
+      chartSeries.points.reduce((sum, p) => sum + p.costMicroUsd, 0) +
+      chartSeries.undated.costMicroUsd;
+    expect(chartSum).toBe(1_413_585_188);
   });
 });

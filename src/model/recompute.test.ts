@@ -24,7 +24,6 @@ function price(fields: Partial<ModelPrice> = {}): ModelPrice {
   return {
     input: 5_000_000,
     output: 25_000_000,
-    cacheWrite5m: 6_250_000,
     cacheWrite1h: 10_000_000,
     cacheRead: 500_000,
     webSearch: 10_000,
@@ -83,22 +82,15 @@ function sessionRow(
       numTurns: 1,
       durationMs: 0,
       durationApiMs: 0,
-      subagentsSpawned: 0,
       tokens: {
         inputTokens: 0,
         outputTokens: 0,
-        thinkingTokens: 0,
         cacheCreationInputTokens: 0,
-        cacheCreation1hInputTokens: 0,
-        cacheCreation5mInputTokens: 0,
         cacheReadInputTokens: 0,
-        webSearchRequests: 0,
-        webFetchRequests: 0,
       },
     },
     models: models_,
     requests: [] as readonly RequestRecord[],
-    toolUses: [],
     excludedRequests: 0,
     isPartial: false,
     ...overrides,
@@ -125,41 +117,6 @@ describe("recomputeSession / recomputeBreakdown", () => {
     const result = recomputeSession(poisoned, t);
     // 1_000_000 tokens * 5_000_000 microUSD/Mtok / 1e6 = 5_000_000 microUSD.
     expect(result.costMicroUsd).toBe(5_000_000);
-  });
-
-  it("computes the deviation against the list cost of the included sessions only", () => {
-    // model-a's OWN price (5_000_000/Mtok) differs from its LOGGED list cost
-    // (4_000_000 for the same 1M tokens) — a non-zero deviation, deliberately,
-    // so a denominator swap is visible in the RATIO even though the excluded
-    // session contributes nothing to the numerator either way (LEARNINGS: a
-    // self-agreeing fixture where the numerator is 0 cannot distinguish the
-    // two denominators at all).
-    const includedModel = modelTotal({
-      model: "model-a",
-      inputTokens: 1_000_000,
-      costMicroUsd: 4_000_000,
-    });
-    const excludedModel = modelTotal({
-      model: "model-b",
-      inputTokens: 1_000_000,
-      costMicroUsd: 50_000_000, // large, so a wrong denominator is visibly different
-    });
-    const includedSession = sessionRow([includedModel], { sessionId: "s1" });
-    const excludedSession = sessionRow([excludedModel], { sessionId: "s2" });
-    // model-a is fully priced; model-b has no price at all.
-    const t = table({ "model-a": price() });
-
-    const result = recomputeSessions([includedSession, excludedSession], t);
-
-    expect(result.listCostMicroUsd).toBe(4_000_000);
-    expect(result.scopeListCostMicroUsd).toBe(54_000_000);
-    // costMicroUsd for model-a: 1_000_000 * 5_000_000 / 1e6 = 5_000_000.
-    // deviationMicroUsd = 5_000_000 - 4_000_000 = 1_000_000.
-    // Against the included-only base: 1_000_000 / 4_000_000 = 0.25.
-    // Against the full-scope base it would be 1_000_000 / 54_000_000 ≈ 0.0185
-    // — visibly different, which is what makes this a real control.
-    expect(result.deviationMicroUsd).toBe(1_000_000);
-    expect(result.deviationRatio).toBeCloseTo(0.25, 10);
   });
 
   it("uses the exact variant key and never falls back to the base model", () => {
@@ -209,7 +166,6 @@ describe("recomputeSession / recomputeBreakdown", () => {
     const result = recomputeSessions([session], table({}));
     expect(result.excluded.sessions).toBe(1);
     expect(result.excluded.models).toEqual(["model-x"]);
-    expect(result.excluded.listCostMicroUsd).toBe(12_000);
   });
 
   it("treats a model absent from the price table as unknown, never as zero", () => {
@@ -235,8 +191,7 @@ describe("recomputeSession / recomputeBreakdown", () => {
       cacheCreationInputTokens: 1_000_000,
       costMicroUsd: 10_000_000,
     });
-    // 5m and 1h set far apart so reading the wrong field is visible.
-    const t = table({ "model-a": price({ cacheWrite5m: 1_000_000, cacheWrite1h: 20_000_000 }) });
+    const t = table({ "model-a": price({ cacheWrite1h: 20_000_000 }) });
     const result = recomputeBreakdown(breakdown([model]), t);
     const line = result.models[0]!.lines.find((l) => l.category === "cacheWrite")!;
     expect(line.priceMicroUsd).toBe(20_000_000);
@@ -249,42 +204,6 @@ describe("recomputeSession / recomputeBreakdown", () => {
     const result = recomputeBreakdown(breakdown([model]), t);
     const line = result.models[0]!.lines.find((l) => l.category === "webSearch")!;
     expect(line.amountMicroUsd).toBe(120_000); // 12 * 10_000, NOT 12*10_000/1e6
-  });
-
-  it("a missing cacheWrite5m hides the bracket and does not exclude the session", () => {
-    const model = modelTotal({
-      model: "model-a",
-      cacheCreationInputTokens: 1_000_000,
-      costMicroUsd: 10_000_000,
-    });
-    const t = table({ "model-a": price({ cacheWrite5m: null }) });
-    const session = sessionRow([model]);
-    const result = recomputeSession(session, t);
-    expect(result.sessionExcluded).toBe(false);
-    expect(result.costMicroUsd).toBeGreaterThan(0);
-    expect(result.bracket).toBeNull();
-    expect(result.bracketUnavailableModels).toEqual(["model-a"]);
-  });
-
-  it("suppresses the scope bracket when any included cache-using model lacks a 5m price", () => {
-    const withBracket = modelTotal({
-      model: "model-a",
-      cacheCreationInputTokens: 1_000,
-      costMicroUsd: 10_000,
-    });
-    const withoutBracket = modelTotal({
-      model: "model-b",
-      cacheCreationInputTokens: 1_000,
-      costMicroUsd: 10_000,
-    });
-    const t = table({
-      "model-a": price(),
-      "model-b": price({ cacheWrite5m: null }),
-    });
-    const session = sessionRow([withBracket, withoutBracket]);
-    const result = recomputeSessions([session], t);
-    expect(result.bracket).toBeNull();
-    expect(result.bracketUnavailableModels).toEqual(["model-b"]);
   });
 
   it("excludes a session with web-search requests when the webSearch price is null, and keeps one with zero web-search requests", () => {
@@ -337,7 +256,7 @@ describe("recomputeSession / recomputeBreakdown", () => {
     // so two sessions cost 2 — while pooling their tokens first gives
     // `Math.round(1_000_000 * 1 / 1e6)` = 1. On the reference tree the same
     // difference is worth 22 microUSD (plan §5.8).
-    const t = table({ "model-a": price({ input: 1, cacheWrite5m: 1 }) });
+    const t = table({ "model-a": price({ input: 1 }) });
     const half = () => modelTotal({ model: "model-a", inputTokens: 500_000, costMicroUsd: 0 });
     const s1 = sessionRow([half()], { sessionId: "s1" });
     const s2 = sessionRow([half()], { sessionId: "s2" });
@@ -349,14 +268,6 @@ describe("recomputeSession / recomputeBreakdown", () => {
     // The units still aggregate, so the panel's "tokens x price" line is
     // the scope's real token count even though the amount is a sum.
     expect(result.models[0]!.lines.find((l) => l.category === "input")!.units).toBe(1_000_000);
-  });
-
-  it("reports a null deviation ratio, not Infinity, when the included list cost is zero", () => {
-    const model = modelTotal({ model: "model-a", inputTokens: 0, costMicroUsd: 0 });
-    const session = sessionRow([model]);
-    const result = recomputeSessions([session], table({ "model-a": price() }));
-    expect(result.deviationRatio).toBeNull();
-    expect(Number.isFinite(result.deviationMicroUsd)).toBe(true);
   });
 
   it("stays empty and finite when every price is unknown", () => {
@@ -401,19 +312,11 @@ describe("recomputeReport", () => {
       models: session.models,
       partialSessions: 0,
     };
-    const folderGroup = {
-      ...projectGroup,
-      key: "folder-key",
-      label: { kind: "folder" as const, folder: { kind: "none" as const } },
-    };
     const report: Report = {
       sessions: [session],
       projectGroups: [projectGroup],
-      folderGroups: [folderGroup],
       totals: session.totals,
       models: session.models,
-      byDay: [],
-      byMonth: [],
       undated: { requests: 0, costMicroUsd: 0 },
       gaps: {
         sessionsWithoutManifest: 0,
@@ -430,83 +333,10 @@ describe("recomputeReport", () => {
     expect(result.bySessionId.size).toBe(1);
     expect(result.bySessionId.get("s1")?.costMicroUsd).toBe(500);
     expect(result.byGroupKey.get("project-key")?.costMicroUsd).toBe(500);
-    // S16c §3.3: folder groups are no longer keyed at all — nothing reads
-    // folder group keys after this session, and the fix for the
-    // `"\u0000none"` collision IS not populating them.
-    expect(result.byGroupKey.has("folder-key")).toBe(false);
-  });
-
-  it("byGroupKey's no-project entry is the no-project group's recomputation, not the no-folder group's", () => {
-    // S16c §3.3 (a live bug fixed here): `projectKey({kind:"none"})` and
-    // `NO_FOLDER_KEY` are BOTH the string "\u0000none", so a loop that keys
-    // folder groups after project groups silently overwrites the no-project
-    // entry. Engineered so the two buckets hold DIFFERENT sessions, so a
-    // wrong implementation gives a different number here (LEARNINGS:
-    // verify by breaking the implementation).
-    const COLLIDING_KEY = "\u0000none";
-    // The recomputed figure is derived from TOKEN COUNTS × price, never from
-    // `ModelTotal.costMicroUsd` directly — so the two fixtures must differ in
-    // `inputTokens`, not merely in the listed cost, or the recomputation
-    // would agree on both buckets and the test could not separate them.
-    const noProjectModel = modelTotal({ model: "model-a", inputTokens: 100, costMicroUsd: 500 });
-    const noProjectSession = sessionRow([noProjectModel], { sessionId: "no-project-session" });
-    const noFolderModel = modelTotal({ model: "model-a", inputTokens: 1_800, costMicroUsd: 9_000 });
-    const noFolderSession = sessionRow([noFolderModel], { sessionId: "no-folder-session" });
-
-    const projectGroup = {
-      key: COLLIDING_KEY,
-      label: { kind: "project" as const, project: { kind: "none" as const } },
-      sessions: [noProjectSession],
-      sessionCount: 1,
-      totals: noProjectSession.totals,
-      models: noProjectSession.models,
-      partialSessions: 0,
-    };
-    const folderGroup = {
-      key: COLLIDING_KEY,
-      label: { kind: "folder" as const, folder: { kind: "none" as const } },
-      sessions: [noFolderSession],
-      sessionCount: 1,
-      totals: noFolderSession.totals,
-      models: noFolderSession.models,
-      partialSessions: 0,
-    };
-    const report: Report = {
-      sessions: [noProjectSession, noFolderSession],
-      projectGroups: [projectGroup],
-      folderGroups: [folderGroup],
-      totals: noProjectSession.totals,
-      models: noProjectSession.models,
-      byDay: [],
-      byMonth: [],
-      undated: { requests: 0, costMicroUsd: 0 },
-      gaps: {
-        sessionsWithoutManifest: 0,
-        costMicroUsdWithoutManifest: 0,
-        openRequests: 0,
-        archivedSessions: 0,
-      },
-      problems: [],
-      range: ALL_TIME,
-      excluded: { sessions: 0, requests: 0, costMicroUsd: 0, undatedRequests: 0 },
-    };
-
-    const result = recomputeReport(report, table({ "model-a": price() }));
-
-    // The no-project group's own figure (500), never the no-folder group's
-    // (9000) — which is exactly what a `folderGroups` loop running after
-    // the `projectGroups` loop would overwrite it with.
-    expect(result.byGroupKey.get(COLLIDING_KEY)?.costMicroUsd).toBe(500);
   });
 });
 
-/** Sanity check that CATEGORY_PRICE_FIELD never maps to cacheWrite5m. */
 describe("CATEGORY_PRICE_FIELD", () => {
-  it("never reads cacheWrite5m for the headline figure", () => {
-    const fields = Object.values(CATEGORY_PRICE_FIELD) as readonly string[];
-    expect(fields).not.toContain("cacheWrite5m");
-  });
-
   it("covers exactly the five recompute categories", () => {
     const categories = Object.keys(CATEGORY_PRICE_FIELD) as RecomputeCategory[];
     expect([...categories].sort()).toEqual(

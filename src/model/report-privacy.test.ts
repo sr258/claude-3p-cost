@@ -123,7 +123,18 @@ describe("report privacy", () => {
     }
   });
 
-  it("ToolUseCount exposes only a name and a call count", () => {
+  it("no tool_use id and no tool input reaches SessionRow from a log full of them", () => {
+    const rawText = readText(TOOL_USAGE_JSONL);
+    // Precondition (S16f plan §8, and NC7): the fixture must actually carry
+    // tool_use ids, tool NAMES and tool INPUT text, or every negative
+    // assertion below passes vacuously once the parser stops reading
+    // `assistant` lines at all. Asserting the trigger is present is what
+    // keeps this test from going hollow.
+    expect(rawText).toMatch(/toolu_/);
+    expect(rawText).toContain('"name":"Bash"');
+    expect(rawText).toContain("secret.txt");
+    expect(rawText).toContain("whoami");
+
     const problems = createProblemCollector();
     const parsed = parseManifestText(
       readText(MANIFEST_ORDINARY_JSON),
@@ -131,34 +142,44 @@ describe("report privacy", () => {
       problems,
     )!;
     const index = buildManifestIndex([parsed], problems);
-    const audit = parseAuditText(parsed.meta.sessionId, readText(TOOL_USAGE_JSONL));
-    const resolved = resolveSession(audit, index, new Map(), problems);
-
-    const report = buildReport([resolved], problems.problems);
-    const toolUses = report.sessions[0]!.toolUses;
-    expect(toolUses.length).toBeGreaterThan(0);
-    for (const tool of toolUses) {
-      expect(Object.keys(tool).sort()).toEqual(["calls", "name"]);
-    }
-  });
-
-  it("no tool_use id reaches SessionRow", () => {
-    const problems = createProblemCollector();
-    const parsed = parseManifestText(
-      readText(MANIFEST_ORDINARY_JSON),
-      basename(MANIFEST_ORDINARY_JSON),
-      problems,
-    )!;
-    const index = buildManifestIndex([parsed], problems);
-    const audit = parseAuditText(parsed.meta.sessionId, readText(TOOL_USAGE_JSONL));
+    const audit = parseAuditText(parsed.meta.sessionId, rawText);
     const resolved = resolveSession(audit, index, new Map(), problems);
 
     const report = buildReport([resolved], problems.problems);
     const session = report.sessions[0]!;
-    expect(session.toolUses.length).toBeGreaterThan(0);
-    // The tool-usage fixture's tool_use ids all follow "toolu_" -- none of
-    // them may survive into the row (NFR-6, S12 plan §2 Q5).
-    expect(JSON.stringify(session)).not.toMatch(/toolu_/);
+    const serialised = JSON.stringify(session);
+    expect(serialised).not.toMatch(/toolu_/);
+    // The tool's own name is as much a leak as its id once nothing displays
+    // it (NFR-6), and the input text is the sensitive half outright.
+    expect(serialised).not.toContain("Bash");
+    expect(serialised).not.toContain("secret.txt");
+    expect(serialised).not.toContain("whoami");
+  });
+
+  it("an assistant line with tool_use blocks parses with no problem and no cost contribution", () => {
+    const rawText = readText(TOOL_USAGE_JSONL);
+    const problems = createProblemCollector();
+    const parsed = parseManifestText(
+      readText(MANIFEST_ORDINARY_JSON),
+      basename(MANIFEST_ORDINARY_JSON),
+      problems,
+    )!;
+    const index = buildManifestIndex([parsed], problems);
+    const audit = parseAuditText(parsed.meta.sessionId, rawText);
+    const resolved = resolveSession(audit, index, new Map(), problems);
+
+    const report = buildReport([resolved], problems.problems);
+    // The fixture's nine `assistant` lines are tolerated silently -- no
+    // `malformed-line`/`non-object-line` problem is recorded for any of
+    // them (the manifest's own unrelated `unknown-space` problem, from using
+    // an empty space index here, is not what this test is about), and the
+    // session's total cost is exactly the single `result` line's
+    // `total_cost_usd` (2.5 USD).
+    expect(
+      report.problems.filter((p) => p.kind === "malformed-line" || p.kind === "non-object-line"),
+    ).toEqual([]);
+    expect(report.sessions[0]!.totals.costMicroUsd).toBe(2_500_000);
+    expect(report.sessions[0]!.totals.requests).toBe(1);
   });
 
   it("the new filter fields carry no path and no free text (S13 plan §4.2)", () => {
