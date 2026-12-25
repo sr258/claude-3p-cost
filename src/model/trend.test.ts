@@ -23,13 +23,8 @@ import {
 const EMPTY_USAGE = {
   inputTokens: 0,
   outputTokens: 0,
-  thinkingTokens: 0,
   cacheCreationInputTokens: 0,
   cacheReadInputTokens: 0,
-  cacheCreation1hInputTokens: 0,
-  cacheCreation5mInputTokens: 0,
-  webSearchRequests: 0,
-  webFetchRequests: 0,
 };
 
 function req(overrides: Partial<RequestRecord> = {}): RequestRecord {
@@ -42,7 +37,6 @@ function req(overrides: Partial<RequestRecord> = {}): RequestRecord {
     isError: false,
     usage: { ...EMPTY_USAGE },
     models: [],
-    subagents: null,
     ...overrides,
   };
 }
@@ -65,7 +59,6 @@ function row(sessionId: string, requests: readonly RequestRecord[]): SessionRow 
     totals: EMPTY_TOTALS,
     models: EMPTY_MODEL_BREAKDOWN,
     requests,
-    toolUses: [],
     excludedRequests: 0,
     isPartial: false,
   };

@@ -19,6 +19,7 @@ function renderRow(overrides: Partial<CostBarRowProps> = {}) {
     barData: null,
     onOpen: null,
     openTestId: null,
+    approximate: false,
     ...overrides,
   };
   return render(
@@ -97,5 +98,26 @@ describe("CostBarRow", () => {
     });
     expect(screen.getByTestId("group-row").getAttribute("data-group-key")).toBe("space-nebula");
     expect(screen.getByTestId("model-share-bar").getAttribute("data-share")).toBe("0.4211");
+  });
+
+  it("prefixes the cost with ≈ when approximate is true", () => {
+    renderRow({ approximate: true, costMicroUsd: 1_500_000 });
+    expect(screen.getByTestId("cell-cost").textContent).toBe(`≈\u00a0${formatCurrency("en", 1.5)}`);
+  });
+
+  it("renders no prefix when approximate is false", () => {
+    renderRow({ approximate: false, costMicroUsd: 1_500_000 });
+    expect(screen.getByTestId("cell-cost").textContent).toBe(formatCurrency("en", 1.5));
+  });
+
+  it("renders the chevron glyph only for a row with an open action", () => {
+    const { unmount } = renderRow({ onOpen: vi.fn(), openTestId: "group-open" });
+    const wiredRow = screen.getByTestId("group-row");
+    expect(wiredRow.querySelectorAll("td")[2]?.textContent).toBe("›");
+    unmount();
+
+    renderRow({ onOpen: null, openTestId: null });
+    const staticRow = screen.getByTestId("group-row");
+    expect(staticRow.querySelectorAll("td")[2]?.textContent).toBe("");
   });
 });

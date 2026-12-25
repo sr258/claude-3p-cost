@@ -34,31 +34,16 @@ export interface GroupLabelText {
  */
 
 export function groupLabelText(label: GroupLabel): GroupLabelText {
-  if (label.kind === "project") {
-    const project = label.project;
-    let text: string;
-    if (project.kind === "none") {
-      text = t("overview.noProject");
-    } else if (project.kind === "named") {
-      text = project.name;
-    } else {
-      text = t("overview.unknownProject", { spaceId: project.spaceId });
-    }
-    return { text, parts: [{ text, isNetworkDrive: false }] };
+  const project = label.project;
+  let text: string;
+  if (project.kind === "none") {
+    text = t("overview.noProject");
+  } else if (project.kind === "named") {
+    text = project.name;
+  } else {
+    text = t("overview.unknownProject", { spaceId: project.spaceId });
   }
-
-  const folder = label.folder;
-  if (folder.kind === "none") {
-    const text = t("overview.noFolder");
-    return { text, parts: [{ text, isNetworkDrive: false }] };
-  }
-  const parts: GroupLabelPart[] = folder.folders.map((f) => ({
-    text: pathBasename(f.path ?? f.display),
-    title: f.path ?? f.display,
-    isNetworkDrive: isNetworkDrive(f),
-  }));
-  const text = parts.map((p) => p.text).join(", ");
-  return { text, parts };
+  return { text, parts: [{ text, isNetworkDrive: false }] };
 }
 
 /**

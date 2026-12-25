@@ -47,13 +47,16 @@ test("enters an own price, then shows both figures and a signed deviation", asyn
   await expect(page.getByTestId("headline-own-cost")).toBeVisible();
   await expect(page.getByTestId("headline-own-cost")).toContainText("≈"); // the "≈" glyph
 
-  // The session detail's transparency panel also shows a calculation.
+  // S16f: the session page carries the own-price figure on its own headline
+  // line now — the recomputation panel and its line-by-line table are gone
+  // (US-4.3, withdrawn).
   await openNebula(page);
   const sessionRow = page.getByTestId("session-row").first();
   await sessionRow.getByTestId("session-open").click();
-  const detail = page.getByTestId("session-detail");
-  await expect(detail.getByTestId("recompute-table")).toBeVisible();
-  await expect(detail.getByTestId("recompute-session-deviation")).toBeVisible();
+  const sessionPage = page.getByTestId("session-page");
+  await expect(sessionPage).toBeVisible();
+  await expect(page.getByTestId("headline-own-cost")).toBeVisible();
+  await expect(page.getByTestId("headline-own-cost")).toContainText("≈");
 });
 
 test("clears a price, then reports the exclusion in the overview", async ({ page }) => {

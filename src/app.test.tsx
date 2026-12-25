@@ -61,7 +61,6 @@ function makeSession(overrides: Partial<SessionRow> = {}): SessionRow {
     totals: EMPTY_TOTALS,
     models: EMPTY_MODEL_BREAKDOWN,
     requests: [],
-    toolUses: [],
     excludedRequests: 0,
     isPartial: false,
     ...overrides,
@@ -87,11 +86,8 @@ function makeReport(overrides: Partial<Report> = {}): Report {
   return {
     sessions: group.sessions,
     projectGroups: [group],
-    folderGroups: [],
     totals: EMPTY_TOTALS,
     models: EMPTY_MODEL_BREAKDOWN,
-    byDay: [],
-    byMonth: [],
     undated: { requests: 0, costMicroUsd: 0 },
     gaps: {
       openRequests: 0,
@@ -229,6 +225,44 @@ describe("App — routing (S16c)", () => {
     appState.report.value = makeReport({ range: bounded });
     renderDone();
     expect(screen.getByTestId("page-missing").textContent).not.toBe(t("project.missingAll"));
+  });
+
+  // S16f review: the missing-project sentence used `rangeLabel` (a day span)
+  // while the app bar's period button used `periodButtonLabel` (the month
+  // name), so a missing project could name the same period two different
+  // ways. Mounting with a month preset and reading both live DOM nodes is
+  // what catches that leftover disagreement.
+  it("names the period in the missing-project sentence exactly as the period menu's button does", () => {
+    appState.setRangePreset("thisMonth");
+    appState.report.value = makeReport({ range: appState.activeRange.value });
+    appState.openProject("does-not-exist");
+    renderDone();
+    const buttonText = screen.getByTestId("period-button").textContent ?? "";
+    expect(buttonText.length).toBeGreaterThan(0);
+    expect(screen.getByTestId("page-missing").textContent).toContain(buttonText);
+  });
+
+  it("names the period in the missing-session sentence exactly as the period menu's button does", () => {
+    appState.setRangePreset("thisMonth");
+    appState.report.value = makeReport({ range: appState.activeRange.value });
+    appState.openSession("does-not-exist", "p1");
+    renderDone();
+    const buttonText = screen.getByTestId("period-button").textContent ?? "";
+    expect(buttonText.length).toBeGreaterThan(0);
+    expect(screen.getByTestId("page-missing").textContent).toContain(buttonText);
+  });
+
+  it("uses the all-time sentence when the range is all time", () => {
+    appState.openProject("does-not-exist");
+    renderDone();
+    expect(screen.getByTestId("page-missing").textContent).toBe(t("project.missingAll"));
+  });
+
+  it("renders the session page on a session location and no session detail anywhere", () => {
+    appState.openSession("sess1", "p1");
+    renderDone();
+    expect(screen.getByTestId("session-page")).toBeTruthy();
+    expect(screen.queryByTestId("session-detail")).toBeNull();
   });
 
   it("the session page's back link follows the session's current project, not the one it was opened from", () => {

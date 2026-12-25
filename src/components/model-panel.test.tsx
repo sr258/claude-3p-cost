@@ -213,4 +213,23 @@ describe("ModelPanel", () => {
 
     expect(enIds).toBe(deIds);
   });
+
+  it("renders no scope line under the session scope, and one under the other two", () => {
+    const bd = breakdown([model({ model: "claude-opus-5", costMicroUsd: 100 })]);
+    const { unmount } = render(
+      <ModelPanel breakdown={bd} totals={totalsOf(100)} scope={{ kind: "session" }} />,
+    );
+    expect(screen.queryByTestId("model-scope-label")).toBeNull();
+    unmount();
+
+    render(<ModelPanel breakdown={bd} totals={totalsOf(100)} scope={{ kind: "all" }} />);
+    expect(screen.getByTestId("model-scope-label")).toBeTruthy();
+  });
+
+  it("renders no chevron glyph on a model row", () => {
+    const bd = breakdown([model({ model: "claude-opus-5", costMicroUsd: 100 })]);
+    render(<ModelPanel breakdown={bd} totals={totalsOf(100)} scope={{ kind: "all" }} />);
+    const row = screen.getByTestId("model-row");
+    expect(row.querySelectorAll("td")[2]?.textContent).toBe("");
+  });
 });

@@ -17,13 +17,8 @@ import type { ScanResult } from "../services/scan.js";
 const EMPTY_USAGE = {
   inputTokens: 0,
   outputTokens: 0,
-  thinkingTokens: 0,
   cacheCreationInputTokens: 0,
   cacheReadInputTokens: 0,
-  cacheCreation1hInputTokens: 0,
-  cacheCreation5mInputTokens: 0,
-  webSearchRequests: 0,
-  webFetchRequests: 0,
 };
 
 function makeModel(overrides: Partial<ModelUsageRecord> = {}): ModelUsageRecord {
@@ -52,7 +47,6 @@ function makeRequest(overrides: Partial<RequestRecord> = {}): RequestRecord {
     isError: false,
     usage: { ...EMPTY_USAGE },
     models: [],
-    subagents: null,
     ...overrides,
   };
 }
@@ -75,7 +69,6 @@ function makeFixtureSession(
     malformedLineCount: 0,
     encoding: null,
     problems: [],
-    toolUses: [],
   };
   return { audit, meta: null, project, folders: [] };
 }
@@ -94,11 +87,8 @@ function makeReport(sessionCount: number): Report {
   return Object.freeze({
     sessions: Object.freeze(Array.from({ length: sessionCount }, () => ({}) as never)),
     projectGroups: Object.freeze([]),
-    folderGroups: Object.freeze([]),
     totals: EMPTY_TOTALS,
     models: EMPTY_MODEL_BREAKDOWN,
-    byDay: Object.freeze([]),
-    byMonth: Object.freeze([]),
     undated: Object.freeze({ requests: 0, costMicroUsd: 0 }),
     gaps: Object.freeze({
       openRequests: 0,

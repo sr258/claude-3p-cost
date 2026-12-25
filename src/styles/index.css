@@ -459,12 +459,6 @@ body {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
-/* `session-detail.tsx`'s own session-id span is out of this session's scope
-   (S16f's business, CLAUDE.md) and keeps the pre-S16e class name. */
-.session-table__id {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-}
-
 /* US-2.4 (S16c §4.6): the no-project page's per-row folder label, inside the
    row-open button. */
 .session-list__folder {
@@ -477,114 +471,6 @@ body {
 /* S16e plan §5.4: "show all" action, below the list. */
 .session-show-all {
   margin-top: var(--c3p-space-s);
-}
-
-/* ─── Session detail / cost drivers (S11, US-3.1) ────────────────────────── */
-
-.session-detail {
-  display: flex;
-  flex-direction: column;
-  gap: var(--c3p-space-m);
-  padding: var(--c3p-space-s) var(--c3p-space-m);
-  background: var(--c3p-surface);
-  border: 1px solid var(--c3p-border);
-  border-radius: var(--c3p-radius-s);
-}
-
-.session-detail__header {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: var(--c3p-space-s);
-}
-
-.category-table,
-.request-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--c3p-font-xs);
-}
-
-.category-table th,
-.category-table td,
-.request-table th,
-.request-table td {
-  padding: var(--c3p-space-xs) var(--c3p-space-s);
-  text-align: left;
-}
-
-.category-table th:not(:first-child),
-.category-table td:not(:first-child),
-.request-table th:not(:first-child),
-.request-table td:not(:first-child) {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
-.category-table tbody tr[data-testid="thinking-row"] {
-  color: var(--c3p-text-secondary);
-  font-size: var(--c3p-font-xxs);
-}
-
-.session-detail__indented {
-  padding-left: var(--c3p-space-l);
-}
-
-.request-table tr[data-error="true"] {
-  background: var(--c3p-contrast-5);
-}
-
-.session-detail [data-testid="request-error-badge"] {
-  margin-left: var(--c3p-space-xs);
-  padding: 0 var(--c3p-space-xs);
-  border: 1px solid var(--c3p-border);
-  border-radius: var(--c3p-radius-s);
-  font-size: var(--c3p-font-xxs);
-  text-transform: uppercase;
-}
-
-.session-detail__server-tools {
-  display: flex;
-  gap: var(--c3p-space-s);
-  font-size: var(--c3p-font-xs);
-  color: var(--c3p-text-secondary);
-}
-
-/* ─── Tool usage (S12, US-3.2) ────────────────────────────────────────────── */
-
-.tool-chips {
-  display: flex;
-  flex-wrap: wrap; /* chips wrap to further lines; S12 plan §2 Q4 */
-  gap: var(--c3p-space-s);
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.tool-chip {
-  display: inline-flex;
-  align-items: baseline;
-  gap: var(--c3p-space-xs);
-  /* NO max-width beyond 100% and NO text-overflow: a chip grows to fit its
-     full name. Truncating an MCP tool name would destroy its identity —
-     S12 plan §2 Q4/Q5. max-width: 100% exists only so a chip cannot force
-     the detail box to scroll horizontally. */
-  max-width: 100%;
-  padding: var(--c3p-space-xxs) var(--c3p-space-s);
-  border: 1px solid var(--c3p-border);
-  border-radius: var(--c3p-radius-s);
-  background: var(--c3p-contrast-5);
-  font-size: var(--c3p-font-xs);
-}
-
-.tool-chip__name {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  overflow-wrap: anywhere; /* a name longer than the row wraps inside its chip */
-}
-
-.tool-chip__calls {
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
 }
 
 /* ─── Data gaps, as sentences (S16e plan §5.5, US-1.5) ───────────────────── */
@@ -824,23 +710,58 @@ h1[data-testid="page-heading"] {
   margin-top: var(--c3p-space-xxs);
 }
 
-/* `session-detail.tsx`'s category-share bar is out of this session's scope
-   (S16f's business, CLAUDE.md) and keeps the pre-S16e class names. */
-.model-bar-track {
-  width: 100%;
-  height: 4px;
-  background: var(--c3p-contrast-10);
-  border-radius: 2px;
-  overflow: hidden;
-}
-
-.model-bar {
-  height: 100%;
-  background: var(--c3p-primary);
-}
-
 /* `.status-bar` is gone (S16d): there is no status bar — the last-scan
    time moved into `.app-bar__meta`, and the rest moved into `.settings`. */
+
+/* ─── Session page (S16f, US-3.1) ────────────────────────────────────────── */
+/* Replaces `.session-detail*`/`.category-table`/`.request-table`: the split
+   and request lists both render through the shared `CostBarRow`, so there is
+   nothing left to style beyond the meta line and the two tables' widths —
+   the row styling itself lives in the "Shared row bar" block above. */
+
+.session-page__meta {
+  color: var(--c3p-text-secondary);
+}
+
+.split-table,
+.request-list {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+/* The same cell treatment `.model-panel__table` already gives the shared
+   row: names left, figures right and in tabular figures, so the amounts
+   line up down the column the way the agreed sketch draws them. Without
+   this the split and request tables inherit the `<th>` default and the
+   currency column is ragged, which no other list in the app is. */
+.split-table th,
+.split-table td,
+.request-list th,
+.request-list td {
+  padding: var(--c3p-space-xs) var(--c3p-space-s);
+  text-align: left;
+}
+
+.split-table tr > :first-child,
+.request-list tr > :first-child {
+  padding-left: 0;
+}
+
+.split-table tr > :last-child,
+.request-list tr > :last-child {
+  padding-right: 0;
+}
+
+.split-table [data-testid="cell-split-cost"],
+.request-list [data-testid="cell-request-cost"] {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.session-page__unattributed {
+  color: var(--c3p-text-secondary);
+}
 
 /* ─── Cost chart (S16e, US-5.2/US-3.3, D7/D9/D10) ────────────────────────── */
 /* Replaces `.trend-section*`/`.trend-table*`/`.trend-granularity` (S14).
@@ -1034,39 +955,6 @@ h1[data-testid="page-heading"] {
 .price-table-editor__unit {
   font-size: var(--c3p-font-xs);
   color: var(--c3p-text-secondary);
-}
-
-/* S16: dual cost display + transparency (recompute-panel). `recompute-note`
-   and the overview/session own-price columns are gone (S16e US-2.1/US-2.2:
-   the reduced lists carry no own-cost column; the headline's ⚠ marker is
-   the remaining explanation). */
-.recompute-table {
-  width: 100%;
-  border-collapse: collapse;
-  margin-top: var(--c3p-space-s);
-}
-
-.recompute-table th,
-.recompute-table td {
-  padding: var(--c3p-space-xs) var(--c3p-space-s);
-  text-align: left;
-  border-bottom: 1px solid var(--c3p-border);
-}
-
-.recompute-table--totals {
-  font-weight: 500;
-}
-
-.recompute-panel__cache-note {
-  font-size: var(--c3p-font-xs);
-  color: var(--c3p-text-secondary);
-  margin-top: var(--c3p-space-xs);
-}
-
-/* The recompute panel's own-price cell: `data-computed="true"` (never
-   colour alone, NFR-11) plus the "≈" glyph already in the text. */
-td[data-computed="true"] {
-  font-style: italic;
 }
 
 /* ─── Settings page (S16d, US-1.1/US-1.2/US-4.1/US-4.2/NFR-3/NFR-7) ──────── */

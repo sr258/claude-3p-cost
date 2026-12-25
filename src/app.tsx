@@ -37,10 +37,10 @@ import { groupLabelText } from "./components/group-label.js";
 import { HeadlineTotal } from "./components/headline-total.js";
 import { ModelPanel, type ModelScope } from "./components/model-panel.js";
 import { ProjectList } from "./components/project-list.js";
-import { periodButtonLabel, rangeLabel } from "./components/range-label.js";
+import { periodButtonLabel } from "./components/range-label.js";
 import type { PeriodMenuProps } from "./components/period-menu.js";
 import { ReportTabs, panelId } from "./components/report-tabs.js";
-import { SessionDetail } from "./components/session-detail.js";
+import { SessionPage } from "./components/session-page.js";
 import {
   SessionList,
   SessionOrderToggle,
@@ -348,9 +348,11 @@ export function App() {
       if (scanState.value === "scanning") {
         return scanningBody(back, t("project.heading"));
       }
-      const period = rangeLabel(currentReport.range);
-      const message =
-        period !== null ? t("project.missingPeriod", { period }) : t("project.missingAll");
+      const message = isAllTime(currentReport.range)
+        ? t("project.missingAll")
+        : t("project.missingPeriod", {
+            period: periodButtonLabel(currentPreset, currentReport.range),
+          });
       return missingBody(back, t("project.heading"), message);
     }
 
@@ -473,9 +475,11 @@ export function App() {
       if (scanState.value === "scanning") {
         return scanningBody(back, t("session.heading"));
       }
-      const period = rangeLabel(currentReport.range);
-      const message =
-        period !== null ? t("session.missingPeriod", { period }) : t("session.missingAll");
+      const message = isAllTime(currentReport.range)
+        ? t("session.missingAll")
+        : t("session.missingPeriod", {
+            period: periodButtonLabel(currentPreset, currentReport.range),
+          });
       return missingBody(back, t("session.heading"), message);
     }
 
@@ -527,17 +531,10 @@ export function App() {
             )}
           </p>
         )}
-        <HeadlineTotal
-          costMicroUsd={session.totals.costMicroUsd}
-          sessionCount={null}
-          ownCostMicroUsd={headlineOwnCostMicroUsd}
-          ownExcludedSessions={0}
-          comparison={null}
-        />
-        <SessionDetail
+        <SessionPage
           session={session}
+          ownCostMicroUsd={headlineOwnCostMicroUsd}
           rangeActive={rangeActive}
-          recomputation={sessionRecompute}
         />
       </>
     );

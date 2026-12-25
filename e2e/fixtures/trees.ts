@@ -3,7 +3,6 @@
  * value is invented — nothing copied, quoted or paraphrased from the
  * reference tree, which is not in Git and never will be (plan §0.4).
  */
-import { folderKey, folderRefOf, NO_FOLDER_KEY } from "../../src/model/folder-grouping.js";
 import { projectKey } from "../../src/model/project-assignment.js";
 import type { FakeTree } from "../support/fake-tauri-plugin.js";
 
@@ -469,40 +468,11 @@ const GROUPING_TWO_FOLDER_PATH = "C:/Users/e2e/Documents/projects/two";
 export const GROUPING_APP_FOLDER_TITLE = GROUPING_APP_FOLDER_PATH;
 export const GROUPING_NAS_FOLDER_TITLE = GROUPING_NAS_FOLDER_PATH;
 
-function folder(
-  path: string,
-  kind: string | null,
-): { display: string; path: string; kind: string | null } {
-  return { display: path, path, kind };
-}
-
 /** The exact project-grouping keys `projectKey` produces for this fixture. */
 export const GROUPING_PROJECT_GROUP_KEYS = [
   GROUPING_NEBULA_SPACE_ID,
   GROUPING_QUARTZ_SPACE_ID,
   projectKey({ kind: "none" }),
-] as const;
-
-/** The exact folder-grouping keys `folderKey` produces for this fixture. */
-export const GROUPING_APP_FOLDER_KEY = folderKey(
-  folderRefOf([folder(GROUPING_APP_FOLDER_PATH, "local")]),
-);
-export const GROUPING_NAS_FOLDER_KEY = folderKey(
-  folderRefOf([folder(GROUPING_NAS_FOLDER_PATH, "network-drive")]),
-);
-export const GROUPING_ONE_TWO_FOLDER_KEY = folderKey(
-  folderRefOf([
-    folder(GROUPING_ONE_FOLDER_PATH, "local"),
-    folder(GROUPING_TWO_FOLDER_PATH, "local"),
-  ]),
-);
-export const GROUPING_NO_FOLDER_KEY = NO_FOLDER_KEY;
-
-export const GROUPING_FOLDER_GROUP_KEYS = [
-  GROUPING_APP_FOLDER_KEY,
-  GROUPING_NAS_FOLDER_KEY,
-  GROUPING_ONE_TWO_FOLDER_KEY,
-  GROUPING_NO_FOLDER_KEY,
 ] as const;
 
 /** `max(0, started - completed)`: nebula-a contributes 1, quartz-b contributes 2. */
@@ -610,9 +580,9 @@ const GQUARTZ_B_AUDIT = [
   "",
 ].join("\n");
 
-// No manifest at all: the sessions-without-manifest gap chip and its cost,
-// and (since a session with no manifest carries no folders) the no-folder
-// bucket in the folder grouping.
+// No manifest at all: the sessions-without-manifest gap chip and its cost.
+// (It used to serve the folder grouping's no-folder bucket too; S16f removed
+// folder grouping, so only the gap chip is left to exercise.)
 const GNOMANIFEST_AUDIT = [
   '{"type":"system","subtype":"init","model":"claude-sonnet-5"}',
   '{"type":"command_lifecycle","state":"queued"}',
@@ -753,7 +723,12 @@ const COST_DRIVERS_AUDIT = [
   "",
 ].join("\n");
 
-// No usage, no server_tool_use, no subagent_stats at all: the "no summary" case.
+// No server_tool_use, no subagent_stats: the "no summary" case. S16f adds a
+// `modelUsage` entry for a model with no shipped list price — this is the one
+// real session in the fixture set where US-3.1's "unpriced" branch applies
+// (§3.2 of the S16f plan: the real reference tree never exercises it).
+export const COST_DRIVERS_UNPRICED_MODEL = "claude-unreleased-model";
+
 const COST_DRIVERS_QUIET_AUDIT = [
   '{"type":"system","subtype":"init","model":"claude-sonnet-5"}',
   '{"type":"command_lifecycle","state":"queued"}',
@@ -765,6 +740,9 @@ const COST_DRIVERS_QUIET_AUDIT = [
     durationApiMs: 900,
     numTurns: 1,
     sessionId: "driver02-full-uuid",
+    modelUsage: {
+      [COST_DRIVERS_UNPRICED_MODEL]: { costUSD: 1.0, inputTokens: 1000, outputTokens: 500 },
+    },
   }),
   '{"type":"command_lifecycle","state":"completed"}',
   "",

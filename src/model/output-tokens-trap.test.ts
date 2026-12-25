@@ -7,12 +7,11 @@ import { ASSISTANT_NOISE_JSONL, TOOL_USAGE_JSONL } from "../../test/fixtures/aud
 /**
  * The roadmap's named exit criterion for S3 (MAP.md §4.1), kept in its own
  * file so it cannot be lost in a refactor of the main spec (S3 plan §10).
- * S12 adds the codebase's first `assistant` branch (`tool-usage.ts`,
- * delegated to from `audit-parser.ts`'s new `assistant` case) — the second
- * and third tests below replace the old source grep with a guard that
- * survives that addition without weakening the property it guards. See S12
- * plan §2 Q2 for the full reasoning and the negative control that proves the
- * replacement is not weaker.
+ * S12 added the codebase's first `assistant` branch (`tool-usage.ts`,
+ * delegated to from `audit-parser.ts`'s `assistant` case) for the now-removed
+ * tool-usage feature; S16f deletes that branch along with the feature, so the
+ * parser has gone back to having no `assistant`-specific code at all, and the
+ * original source grep is restored below.
  */
 describe("output tokens trap", () => {
   it("output tokens come from the result line, not from assistant lines", () => {
@@ -36,25 +35,19 @@ describe("output tokens trap", () => {
     expect(session.requests[0].usage.outputTokens).not.toBe(snapshotSum);
   });
 
-  it("the assistant-line reader touches no token or cost field", () => {
-    // Replaces "the parser source contains no assistant branch" (S3's named
-    // exit criterion): S12 adds the branch that old grep forbade. The
-    // property it protected -- no token and no cost figure ever originates
-    // from an `assistant` line -- now lives entirely in `tool-usage.ts`, the
-    // only module that reads one. This guard is narrower than the one it
-    // replaces, not wider: it names the exact three words that field would
-    // have to contain.
-    const source = readFileSync(join(process.cwd(), "src", "model", "tool-usage.ts"), "utf-8");
-    expect(source).not.toMatch(/usage|_tokens|cost/i);
+  it("the parser source contains no assistant branch", () => {
+    // S3's original named exit criterion, restored now that S16f removed the
+    // S12 tool-usage branch: the parser must not read an `assistant` line's
+    // `type === "assistant"` at all -- it falls through to the generic
+    // ignore branch along with every other unread type.
+    const source = readFileSync(join(process.cwd(), "src", "model", "audit-parser.ts"), "utf-8");
+    expect(source).not.toMatch(/type\s*===\s*"assistant"/);
   });
 
-  it("an assistant line contributes tool counts and no tokens", () => {
-    // The behavioural guard the old grep could not express: a fixture whose
-    // assistant lines carry BOTH the 1-3-token snapshot AND tool_use blocks,
-    // asserting the result-line total wins while toolUses is genuinely
-    // non-empty -- proof the assistant branch was taken and still
-    // contributed nothing to outputTokens. The old test passed vacuously
-    // because no assistant branch existed; this one cannot.
+  it("an assistant line carrying tool_use blocks still contributes no tokens or cost", () => {
+    // The fixture's assistant lines carry both the 1-3-token snapshot AND
+    // tool_use blocks (now unread by anything) -- proof the result line's
+    // own usage total wins regardless.
     const text = readFileSync(TOOL_USAGE_JSONL, "utf-8");
     const session = parseAuditText("f00d1234", text);
 
@@ -65,7 +58,6 @@ describe("output tokens trap", () => {
       .reduce((sum, obj) => sum + (obj.message?.usage?.output_tokens ?? 0), 0);
 
     expect(snapshotSum).toBeGreaterThan(0);
-    expect(session.toolUses.length).toBeGreaterThan(0);
     expect(session.requests).toHaveLength(1);
     expect(session.requests[0].usage.outputTokens).toBe(90210);
     expect(session.requests[0].usage.outputTokens).not.toBe(snapshotSum);

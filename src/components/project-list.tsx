@@ -76,6 +76,7 @@ export function ProjectList(props: ProjectListProps) {
               barShare={group.totals.costMicroUsd / maxCostMicroUsd}
               barTestId={null}
               barData={null}
+              approximate={false}
               onOpen={() => onOpen(group.key)}
               openTestId="group-open"
             />

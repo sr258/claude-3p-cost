@@ -1,6 +1,5 @@
 import type { DetectedEncoding } from "./encoding.js";
 import type { Problem } from "./problems.js";
-import type { ToolUseCount } from "./tool-usage.js";
 
 export interface TokenUsage {
   readonly inputTokens: number;
@@ -10,18 +9,8 @@ export interface TokenUsage {
    * tokens), not the true total (MAP.md §4.1). See `audit-parser.ts` §5.
    */
   readonly outputTokens: number;
-  /** usage.output_tokens_details.thinking_tokens */
-  readonly thinkingTokens: number;
   readonly cacheCreationInputTokens: number;
   readonly cacheReadInputTokens: number;
-  /** usage.cache_creation.ephemeral_1h_input_tokens */
-  readonly cacheCreation1hInputTokens: number;
-  /** usage.cache_creation.ephemeral_5m_input_tokens */
-  readonly cacheCreation5mInputTokens: number;
-  /** usage.server_tool_use.web_search_requests */
-  readonly webSearchRequests: number;
-  /** usage.server_tool_use.web_fetch_requests */
-  readonly webFetchRequests: number;
 }
 
 export interface ModelUsageRecord {
@@ -38,18 +27,6 @@ export interface ModelUsageRecord {
   readonly contextWindow: number | null;
 }
 
-export interface SubagentStats {
-  readonly requested: number;
-  readonly spawned: number;
-  readonly spawnedBySubagents: number;
-  readonly startedInBackground: number;
-  readonly completed: number;
-  readonly failed: number;
-  readonly killed: number;
-  readonly refused: number;
-  readonly maxDepth: number;
-}
-
 export interface RequestRecord {
   /** Raw ISO-8601 string exactly as it appears. NEVER parsed here — no clock in src/model. */
   readonly timestamp: string | null;
@@ -60,8 +37,6 @@ export interface RequestRecord {
   readonly isError: boolean;
   readonly usage: TokenUsage;
   readonly models: readonly ModelUsageRecord[];
-  /** Absent on a large share of real result lines — null, not an empty object. */
-  readonly subagents: SubagentStats | null;
 }
 
 export interface LifecycleCounts {
@@ -91,11 +66,4 @@ export interface AuditSession {
   readonly encoding: DetectedEncoding | null;
   /** Capped at MAX_PROBLEMS_PER_SCOPE. */
   readonly problems: readonly Problem[];
-  /**
-   * Tool calls by name, ranked (calls desc, then name asc by code unit),
-   * deduplicated by (request_id, tool_use.id) — S12 plan §2 Q1. Never derived
-   * from an assistant line's token snapshot; the block's `input` and `id` are
-   * never carried here (NFR-6, §2 Q5).
-   */
-  readonly toolUses: readonly ToolUseCount[];
 }

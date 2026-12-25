@@ -121,6 +121,7 @@ export function SessionList(props: SessionListProps) {
                 barShare={session.totals.costMicroUsd / maxCostMicroUsd}
                 barTestId={null}
                 barData={null}
+                approximate={false}
                 onOpen={() => onOpen(session.sessionId)}
                 openTestId="session-open"
               />

@@ -9,6 +9,19 @@ Newest entry first.
 
 ---
 
+- **To find dead code, check each exported symbol for a reader, not the module
+  or the callers that supply a value.** An option can be passed through three
+  layers and never be read at the end, and a kept module can still export a
+  function nobody needs. A function called only by its own test is dead.
+- **`Object.freeze({...})` and `as never` in test data hide removed fields from
+  `tsc`.** Both switch off the excess-property check. After deleting a field from
+  a shared type, search the tests for its name as well.
+- **A test that claims two code paths agree must call both.** Comparing one of
+  them with a fixed number only repeats an existing check and moves with any
+  drift it was meant to catch.
+- **Reusing `CostBarRow` does not bring the table's alignment with it.** Each new
+  table needs its own alignment rules in `src/styles/index.css`; without them the
+  `<th>` default misaligns names and amounts. Only a screenshot shows it.
 - **A bar, chart or popover needs one Playwright test that measures its box.**
   jsdom has no layout: a bar set to 42% of a cell 0 px wide passes every unit
   test and is invisible on screen. Check `getBoundingClientRect()` and look at a
@@ -426,8 +439,8 @@ Newest entry first.
   `ECONNREFUSED`. Pass `host: "127.0.0.1"` and read the bound port from
   `server.httpServer.address()`.
 - **Reference tree constants**: 1,413,585,188 integer micro-USD, 150 sessions,
-  508 requests, 7 projects, 26 folder groups. Asserted in
-  `src/model/reference-distribution.test.ts`. Pin them rather than re-deriving;
+  508 requests, 7 projects; the cost split at shipped list prices sums to
+  1,448,439,674. Asserted in `src/model/reference-distribution.test.ts`. Pin them rather than re-deriving;
   the tree is gitignored and CI never sees it.
 - **Vitest hides `console.log` from passing tests**: the default reporter
   swallows it, so anything logged "for a human to read" is invisible under

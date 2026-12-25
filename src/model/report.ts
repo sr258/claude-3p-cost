@@ -6,7 +6,7 @@
 import type { RequestRecord } from "./audit-types.js";
 import { ALL_TIME, containsInstant, isAllTime, type DateRange } from "./date-range.js";
 import type { Problem } from "./problems.js";
-import { folderKey, folderRefOf } from "./folder-grouping.js";
+import { folderRefOf } from "./folder-grouping.js";
 import { projectKey, summarizeGaps } from "./project-assignment.js";
 import type { ResolvedSession } from "./project-types.js";
 import type {
@@ -17,8 +17,7 @@ import type {
   Report,
   SessionRow,
 } from "./report-types.js";
-import { bucketRows } from "./trend.js";
-import { parseTimestamp, utcOffset, type ZoneOffsetResolver } from "./time-buckets.js";
+import { parseTimestamp } from "./time-buckets.js";
 import {
   createModelAccumulator,
   createTotalsAccumulator,
@@ -27,9 +26,14 @@ import {
 } from "./totals.js";
 
 export interface ReportOptions {
-  /** Defaults to `utcOffset`. See plan §2 Q1. */
-  readonly zone?: ZoneOffsetResolver;
-  /** Defaults to `ALL_TIME` (S13 plan §4.3). */
+  /**
+   * Defaults to `ALL_TIME` (S13 plan §4.3).
+   *
+   * S16f: there is no `zone` option any more. It existed only to bucket
+   * `Report.byDay`/`byMonth`, which are gone; `buildReport` has no
+   * time-of-day arithmetic left, and a caller that needs a day or month
+   * bucket calls `bucketRows` (`trend.ts`) with its own resolver.
+   */
   readonly range?: DateRange;
 }
 
@@ -107,7 +111,6 @@ function buildSessionRow(
     totals,
     models: modelAcc.value,
     requests: Object.freeze([...survivingRequests].sort(compareRequestsByTimestamp)),
-    toolUses: session.audit.toolUses,
     excludedRequests,
     isPartial: excludedRequests > 0 && totals.requests > 0,
   });
@@ -197,7 +200,6 @@ export function buildReport(
   problems: readonly Problem[],
   options?: ReportOptions,
 ): Report {
-  const zone = options?.zone ?? utcOffset;
   const range = options?.range ?? ALL_TIME;
 
   const excludedTotals: { requests: number; costMicroUsd: number; undatedRequests: number } = {
@@ -208,16 +210,22 @@ export function buildReport(
 
   const allSessionRows = sessions.map((session) => buildSessionRow(session, range, excludedTotals));
 
-  // Q9 (S14 plan §4.2): the buckets are computed from `allSessionRows` —
-  // BEFORE the zero-request drop below — using the one bucketing rule
-  // `bucketRows` also gives S14's trend series. A dropped row has zero
-  // surviving requests by construction (that IS the drop criterion), so it
-  // contributes nothing to any bucket either way; the ordering is pinned
-  // here, not because today's answer would differ, but so a future change to
-  // the drop rule cannot silently move the buckets without a test noticing
-  // (`report.test.ts` test 14).
-  const { buckets: dayBuckets, undated } = bucketRows(allSessionRows, "day", zone);
-  const { buckets: monthBuckets } = bucketRows(allSessionRows, "month", zone);
+  // Surviving requests (already filtered by `range` in `buildSessionRow`)
+  // whose own timestamp could not be read — distinct from
+  // `excluded.undatedRequests`, which counts requests the range itself
+  // dropped for having none (S14 plan §2 Q9; formerly computed by
+  // `bucketRows`, now inlined since `byDay`/`byMonth` are gone, S16f).
+  let undatedRequests = 0;
+  let undatedCostMicroUsd = 0;
+  for (const row of allSessionRows) {
+    for (const request of row.requests) {
+      if (request.timestamp === null) {
+        undatedRequests += 1;
+        undatedCostMicroUsd += request.costMicroUsd;
+      }
+    }
+  }
+  const undated = Object.freeze({ requests: undatedRequests, costMicroUsd: undatedCostMicroUsd });
 
   // Q8: under a bounded range, a session with zero in-range requests is
   // dropped from the report entirely — from `sessions` and from BOTH
@@ -254,11 +262,6 @@ export function buildReport(
     (row) => projectKey(row.project),
     (row) => ({ kind: "project", project: row.project }),
   );
-  const folderGroups = groupSessions(
-    sessionRows,
-    (row) => folderKey(row.folder),
-    (row) => ({ kind: "folder", folder: row.folder }),
-  );
 
   const totalsAcc = createTotalsAccumulator();
   const modelAcc = createModelAccumulator();
@@ -270,11 +273,8 @@ export function buildReport(
   return Object.freeze({
     sessions: Object.freeze(sortedSessions),
     projectGroups,
-    folderGroups,
     totals: sessionRows.length === 0 ? EMPTY_TOTALS : totalsAcc.value,
     models: sessionRows.length === 0 ? EMPTY_MODEL_BREAKDOWN : modelAcc.value,
-    byDay: dayBuckets,
-    byMonth: monthBuckets,
     undated,
     // Q10: a gap is a property of the data on disk, not of the view — always
     // the FULL, unfiltered session set, never `sessionRows`.

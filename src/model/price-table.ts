@@ -54,7 +54,6 @@ export function resolvePriceTable(
     const price: Record<PriceField, PriceMicroUsdPerMtok | null> = {
       input: null,
       output: null,
-      cacheWrite5m: null,
       cacheWrite1h: null,
       cacheRead: null,
       webSearch: null,
@@ -107,15 +106,15 @@ function buildRow(
   const cells: Record<PriceField, PriceCell> = {
     input: { value: null, defaultValue: null, isEdited: false },
     output: { value: null, defaultValue: null, isEdited: false },
-    cacheWrite5m: { value: null, defaultValue: null, isEdited: false },
     cacheWrite1h: { value: null, defaultValue: null, isEdited: false },
     cacheRead: { value: null, defaultValue: null, isEdited: false },
     webSearch: { value: null, defaultValue: null, isEdited: false },
   };
-  // The `cells` RECORD still covers all six fields — the type is unchanged
-  // (S16d §3.2) — but only EDITABLE_PRICE_FIELDS can ever carry an override
-  // (decodePriceJson/price-store filter the other two out before this is
-  // ever reached), and only EDITABLE_PRICE_FIELDS feed `isEdited`/`isComplete`.
+  // The `cells` RECORD still covers all five remaining fields — the type is
+  // unchanged (S16d §3.2) — but only EDITABLE_PRICE_FIELDS can ever carry an
+  // override (decodePriceJson/price-store filter `webSearch` out before this
+  // is ever reached), and only EDITABLE_PRICE_FIELDS feed
+  // `isEdited`/`isComplete`.
   for (const field of PRICE_FIELDS) {
     const defaultValue = defaultPrice ? defaultPrice[field] : null;
     const isEdited = override !== undefined && override.has(field);
@@ -214,12 +213,13 @@ const PRICE_JSON_FORMAT = "claude3pcost.prices";
 /**
  * S16d D4: bumped from 2 to 3 — the document now carries only the four
  * EDITABLE fields (input, output, cacheWrite1h, cacheRead), never
- * cacheWrite5m or webSearch. `decodePriceJson` below treats every version
- * identically and does not range-check this number — an older (v1/v2) file,
- * whose cacheWrite1h is read as the cache-write override and whose
- * cacheWrite5m/webSearch keys are simply never read at all (D2: ignored,
- * never rejected), imports cleanly because an ABSENT field means "use the
- * shipped default", never "invalid" and never "null" (see the
+ * `webSearch`, and — since S16f removed the field from `ModelPrice`
+ * entirely — never `cacheWrite5m` either. `decodePriceJson` below treats
+ * every version identically and does not range-check this number — an older
+ * (v1/v2) file, whose cacheWrite1h is read as the cache-write override and
+ * whose cacheWrite5m/webSearch keys are simply never read at all (D2:
+ * ignored, never rejected), imports cleanly because an ABSENT field means
+ * "use the shipped default", never "invalid" and never "null" (see the
  * `Object.hasOwn` note below).
  */
 const PRICE_JSON_VERSION = 3;
@@ -309,10 +309,11 @@ export function decodePriceJson(text: string, defaults: PriceTable): PriceDecode
     const defaultPrice = defaults.get(model) ?? null;
     const fieldOverrides = new Map<PriceField, PriceMicroUsdPerMtok | null>();
 
-    // S16d §3.2, D2: a key outside EDITABLE_PRICE_FIELDS (cacheWrite5m,
-    // webSearch — present in a v1/v2 file) is never even looked at, so it
-    // can never trip `reason: "value"` on a malformed value and is never
-    // recorded as an override (D2: ignored, never rejected).
+    // S16d §3.2, D2: a key outside EDITABLE_PRICE_FIELDS (`webSearch`, or
+    // `cacheWrite5m` from a v1/v2 file — no longer even a `PriceField` since
+    // S16f) is never even looked at, so it can never trip `reason: "value"`
+    // on a malformed value and is never recorded as an override (D2:
+    // ignored, never rejected).
     for (const field of EDITABLE_PRICE_FIELDS) {
       // S16 Q4b, load-bearing: a field ABSENT from the raw object (true for
       // every field a v1 export never wrote) means "use the shipped

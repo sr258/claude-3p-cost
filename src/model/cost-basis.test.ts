@@ -30,16 +30,10 @@ function request(models: readonly ModelUsageRecord[]): RequestRecord {
     usage: {
       inputTokens: 0,
       outputTokens: 0,
-      thinkingTokens: 0,
       cacheCreationInputTokens: 0,
       cacheReadInputTokens: 0,
-      cacheCreation1hInputTokens: 0,
-      cacheCreation5mInputTokens: 0,
-      webSearchRequests: 0,
-      webFetchRequests: 0,
     },
     models,
-    subagents: null,
   };
 }
 
@@ -65,22 +59,15 @@ function session(requests: readonly RequestRecord[]): SessionRow {
       numTurns: 0,
       durationMs: 0,
       durationApiMs: 0,
-      subagentsSpawned: 0,
       tokens: {
         inputTokens: 0,
         outputTokens: 0,
-        thinkingTokens: 0,
         cacheCreationInputTokens: 0,
-        cacheCreation1hInputTokens: 0,
-        cacheCreation5mInputTokens: 0,
         cacheReadInputTokens: 0,
-        webSearchRequests: 0,
-        webFetchRequests: 0,
       },
     },
     models: { models: [], costMicroUsd: 0 },
     requests,
-    toolUses: [],
     excludedRequests: 0,
     isPartial: false,
   };

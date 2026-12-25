@@ -18,11 +18,8 @@ function makeReport(overrides: Partial<Report> = {}): Report {
   return {
     sessions: [],
     projectGroups: [],
-    folderGroups: [],
     totals: EMPTY_TOTALS,
     models: EMPTY_MODEL_BREAKDOWN,
-    byDay: [],
-    byMonth: [],
     undated: { requests: 0, costMicroUsd: 0 },
     gaps: {
       openRequests: 0,
@@ -162,13 +159,8 @@ describe("SettingsPage", () => {
               usage: {
                 inputTokens: 0,
                 outputTokens: 0,
-                thinkingTokens: 0,
                 cacheCreationInputTokens: 0,
                 cacheReadInputTokens: 0,
-                cacheCreation1hInputTokens: 0,
-                cacheCreation5mInputTokens: 0,
-                webSearchRequests: 0,
-                webFetchRequests: 0,
               },
               models: [
                 {
@@ -184,7 +176,6 @@ describe("SettingsPage", () => {
                   contextWindow: 200_000,
                 },
               ],
-              subagents: null,
             },
           ],
         } as never,

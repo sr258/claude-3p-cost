@@ -618,6 +618,13 @@ chart, then the reduced lists and gap sentences) instead.
 
 ### S16f — Session page and removal of cut features
 
+**Status. Done 2026-12-25.** Plan: `docs/plans/S16f-session-page-and-removal.md`.
+On the reference data the split sums to 1,448.44 USD against 1,413.59 USD
+measured (+2.5 %), because `modelUsage` merges 1-hour and 5-minute cache writes
+and the split prices all of them at the 1-hour rate. Left for S19:
+`CostTotals.tokens` has no reader until the export uses it. Left for S21: `e2e/`
+is not covered by any type check, and `e2e/lists.spec.ts` has a type error today.
+
 **Goal.** One answer to "what did this session's money go on".
 
 **Scope.** The session page from US-3.1: the estimated cost split, cost per model

@@ -12,10 +12,11 @@
  * Both input AND output are written out explicitly per model (S15 plan
  * §5.3): "output = 5 × input" holds for all eight current models but is a
  * coincidence, not a law, and writing it out keeps that visible rather than
- * derived. The three cache columns ARE derived, by the multipliers §1.2
- * confirmed against real billing data:
- *   cacheWrite5m = 1.25 × input, cacheWrite1h = 2.00 × input,
- *   cacheRead    = 0.10 × input.
+ * derived. The two remaining cache columns ARE derived, by the multipliers
+ * §1.2 confirmed against real billing data:
+ *   cacheWrite1h = 2.00 × input, cacheRead = 0.10 × input.
+ * (A third, `cacheWrite5m` = 1.25 × input, existed through S16e for the
+ * 5-minute bracket; S16f removes the bracket and the field with it.)
  * Every one of these divisions/multiplications lands on an exact integer for
  * every base price below (each input is a whole multiple of 1_000_000), so
  * plain integer arithmetic is used rather than floating-point multiplication
@@ -72,7 +73,6 @@ function priceFromInput(input: PriceMicroUsdPerMtok, output: PriceMicroUsdPerMto
   return {
     input,
     output,
-    cacheWrite5m: (input * 5) / 4, // 1.25x, exact for every input above
     cacheWrite1h: input * 2, // 2.00x
     cacheRead: input / 10, // 0.10x, exact for every input above
     webSearch: WEB_SEARCH_PRICE,
@@ -100,15 +100,11 @@ export const DEFAULT_PRICES: PriceTable = buildDefaultPrices();
  * four columns) is unknown — there is no list price to assume, only what
  * the user enters — and `webSearch` resolves to the flat list rate, because
  * US-4.2 prices web search at the list price for every model, with no
- * column to ever leave it unknown. `cacheWrite5m` stays `null` too: it has
- * no column either, but unlike `webSearch` it is a BRACKET input
- * (`recompute.ts`'s Q3b), not an exclusion predicate, so a no-default model
- * simply reports no bracket rather than needing an invented price.
+ * column to ever leave it unknown.
  */
 export const DEFAULT_PRICE_FALLBACK: ModelPrice = Object.freeze({
   input: null,
   output: null,
-  cacheWrite5m: null,
   cacheWrite1h: null,
   cacheRead: null,
   webSearch: WEB_SEARCH_LIST_PRICE,

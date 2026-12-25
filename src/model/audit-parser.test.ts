@@ -53,22 +53,6 @@ describe("parseAuditText over basic.jsonl", () => {
     expect(usage.outputTokens).toBe(2000);
     expect(usage.cacheCreationInputTokens).toBe(400);
     expect(usage.cacheReadInputTokens).toBe(500);
-    expect(usage.webSearchRequests).toBe(2);
-    expect(usage.webFetchRequests).toBe(1);
-  });
-
-  it("reads thinking tokens from output_tokens_details", () => {
-    expect(session.requests[0].usage.thinkingTokens).toBe(300);
-  });
-
-  it("reads the 1h and 5m cache-creation split", () => {
-    expect(session.requests[0].usage.cacheCreation1hInputTokens).toBe(100);
-    expect(session.requests[0].usage.cacheCreation5mInputTokens).toBe(50);
-  });
-
-  it("reads server tool use counts", () => {
-    expect(session.requests[0].usage.webSearchRequests).toBe(2);
-    expect(session.requests[0].usage.webFetchRequests).toBe(1);
   });
 
   it("keeps the [1m] model variant distinct from its base model", () => {
@@ -81,21 +65,6 @@ describe("parseAuditText over basic.jsonl", () => {
     expect(variant?.contextWindow).toBe(1000000);
     expect(base?.costMicroUsd).toBe(50000);
     expect(variant?.costMicroUsd).toBe(50000);
-  });
-
-  it("reads subagent stats and tolerates their absence", () => {
-    expect(session.requests[0].subagents).toEqual({
-      requested: 2,
-      spawned: 1,
-      spawnedBySubagents: 0,
-      startedInBackground: 0,
-      completed: 1,
-      failed: 0,
-      killed: 0,
-      refused: 0,
-      maxDepth: 1,
-    });
-    expect(session.requests[1].subagents).toBeNull();
   });
 
   it("counts command_lifecycle states and reports open requests", () => {
@@ -196,35 +165,14 @@ describe("finish idempotency", () => {
   });
 });
 
-describe("tool usage (S12 plan §5, §6)", () => {
-  it("parses tool_use counts from the tool-usage fixture", () => {
+describe("tool usage (S12 plan §5, §6; S16f removes the feature)", () => {
+  it("an assistant line with tool_use blocks is tolerated: no problem, no cost, nothing carried forward", () => {
     const session = parseAuditText("f00d1234", readText(TOOL_USAGE_JSONL));
-    expect(session.toolUses).toEqual([
-      { name: "Bash", calls: 3 },
-      { name: "Grep", calls: 2 },
-      { name: "Read", calls: 2 },
-      { name: "Zebra", calls: 2 },
-      { name: "Ärger", calls: 2 },
-      { name: "Edit", calls: 1 },
-      { name: "WebSearch", calls: 1 },
-      { name: "mcp__docs-server__search", calls: 1 },
-      { name: "mcp__example-server__list_items", calls: 1 },
-    ]);
-  });
-
-  it("AuditSession.toolUses is ranked and frozen", () => {
-    const session = parseAuditText("f00d1234", readText(TOOL_USAGE_JSONL));
-    expect(Object.isFrozen(session.toolUses)).toBe(true);
-    const calls = session.toolUses.map((t) => t.calls);
-    for (let i = 1; i < calls.length; i += 1) {
-      expect(calls[i]).toBeLessThanOrEqual(calls[i - 1]);
-    }
-  });
-
-  it("a session with no assistant lines has an empty toolUses list", () => {
-    const session = parseAuditText("a1b2c3d4", readText(BASIC_JSONL));
-    expect(session.toolUses).toEqual([]);
-    expect(Object.isFrozen(session.toolUses)).toBe(true);
+    // The fixture's nine `assistant` lines contribute nothing: one `result`
+    // line, no malformed lines, no problems from any `assistant` line.
+    expect(session.requests).toHaveLength(1);
+    expect(session.malformedLineCount).toBe(0);
+    expect(session.problems).toEqual([]);
   });
 });
 

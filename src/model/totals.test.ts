@@ -5,13 +5,8 @@ import { createModelAccumulator, createTotalsAccumulator } from "./totals.js";
 const EMPTY_USAGE = {
   inputTokens: 0,
   outputTokens: 0,
-  thinkingTokens: 0,
   cacheCreationInputTokens: 0,
   cacheReadInputTokens: 0,
-  cacheCreation1hInputTokens: 0,
-  cacheCreation5mInputTokens: 0,
-  webSearchRequests: 0,
-  webFetchRequests: 0,
 };
 
 function makeModel(overrides: Partial<ModelUsageRecord> = {}): ModelUsageRecord {
@@ -40,7 +35,6 @@ function makeRequest(overrides: Partial<RequestRecord> = {}): RequestRecord {
     isError: false,
     usage: { ...EMPTY_USAGE },
     models: [],
-    subagents: null,
     ...overrides,
   };
 }

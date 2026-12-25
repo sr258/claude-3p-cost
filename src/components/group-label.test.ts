@@ -39,98 +39,6 @@ describe("groupLabelText", () => {
     const result = groupLabelText(label);
     expect(result.text).toContain("raw-space-id");
   });
-
-  it("a folder set shows basenames and keeps the full path in the title", () => {
-    const label: GroupLabel = {
-      kind: "folder",
-      folder: {
-        kind: "folders",
-        key: "k",
-        folders: [
-          { display: "invoices", path: "C:/Users/me/Documents/invoices", kind: "local" },
-          { display: "reports", path: "C:/Users/me/Documents/reports", kind: "local" },
-        ],
-      },
-    };
-    const result = groupLabelText(label);
-    expect(result.text).toBe("invoices, reports");
-    // The full paths live on the PARTS (asserted below and in
-    // "a folder set shows basenames and keeps the full path in the title");
-    // S16c removed the joined copy, which had no reader.
-    expect(result.parts.map((p) => p.title)).toEqual([
-      "C:/Users/me/Documents/invoices",
-      "C:/Users/me/Documents/reports",
-    ]);
-  });
-
-  it("a folder ref of kind none uses the translated no-folder label", () => {
-    const label: GroupLabel = { kind: "folder", folder: { kind: "none" } };
-    const result = groupLabelText(label);
-    expect(result.text.length).toBeGreaterThan(0);
-    expect(result.parts.every((p) => p.title === undefined)).toBe(true);
-  });
-
-  it("a network-drive folder part is marked and a local one is not", () => {
-    const label: GroupLabel = {
-      kind: "folder",
-      folder: {
-        kind: "folders",
-        key: "k",
-        folders: [{ display: "share", path: "//nas/share", kind: "network-drive" }],
-      },
-    };
-    const result = groupLabelText(label);
-    expect(result.parts).toEqual([{ text: "share", title: "//nas/share", isNetworkDrive: true }]);
-
-    const localLabel: GroupLabel = {
-      kind: "folder",
-      folder: {
-        kind: "folders",
-        key: "k2",
-        folders: [{ display: "src", path: "/home/me/src", kind: "local" }],
-      },
-    };
-    expect(groupLabelText(localLabel).parts[0]!.isNetworkDrive).toBe(false);
-  });
-
-  it("a folder set mixing kinds marks only the network-drive part", () => {
-    const label: GroupLabel = {
-      kind: "folder",
-      folder: {
-        kind: "folders",
-        key: "k",
-        folders: [
-          { display: "local-src", path: "/home/me/local-src", kind: "local" },
-          { display: "share", path: "//nas/share", kind: "network-drive" },
-        ],
-      },
-    };
-    const result = groupLabelText(label);
-    expect(result.parts.map((p) => p.isNetworkDrive)).toEqual([false, true]);
-  });
-
-  it("the joined text and title are unchanged from S8", () => {
-    const label: GroupLabel = {
-      kind: "folder",
-      folder: {
-        kind: "folders",
-        key: "k",
-        folders: [
-          { display: "invoices", path: "C:/Users/me/Documents/invoices", kind: "local" },
-          { display: "reports", path: "C:/Users/me/Documents/reports", kind: "local" },
-        ],
-      },
-    };
-    const result = groupLabelText(label);
-    expect(result.text).toBe("invoices, reports");
-    // The full paths live on the PARTS (asserted below and in
-    // "a folder set shows basenames and keeps the full path in the title");
-    // S16c removed the joined copy, which had no reader.
-    expect(result.parts.map((p) => p.title)).toEqual([
-      "C:/Users/me/Documents/invoices",
-      "C:/Users/me/Documents/reports",
-    ]);
-  });
 });
 
 describe("sessionFolderParts (S16c §4.6)", () => {
@@ -148,5 +56,44 @@ describe("sessionFolderParts (S16c §4.6)", () => {
     expect(sessionFolderParts(folder)).toEqual([
       { text: "notes", title: "C:/Users/me/Documents/notes", isNetworkDrive: false },
     ]);
+  });
+
+  it("joins multiple folders into one basename-and-title part each", () => {
+    const folder: FolderRef = {
+      kind: "folders",
+      key: "k",
+      folders: [
+        { display: "invoices", path: "C:/Users/me/Documents/invoices", kind: "local" },
+        { display: "reports", path: "C:/Users/me/Documents/reports", kind: "local" },
+      ],
+    };
+    expect(sessionFolderParts(folder).map((p) => p.text)).toEqual(["invoices", "reports"]);
+    expect(sessionFolderParts(folder).map((p) => p.title)).toEqual([
+      "C:/Users/me/Documents/invoices",
+      "C:/Users/me/Documents/reports",
+    ]);
+  });
+
+  it("marks a network-drive folder and leaves a local one unmarked", () => {
+    const folder: FolderRef = {
+      kind: "folders",
+      key: "k",
+      folders: [{ display: "share", path: "//nas/share", kind: "network-drive" }],
+    };
+    expect(sessionFolderParts(folder)).toEqual([
+      { text: "share", title: "//nas/share", isNetworkDrive: true },
+    ]);
+  });
+
+  it("marks only the network-drive part when kinds are mixed", () => {
+    const folder: FolderRef = {
+      kind: "folders",
+      key: "k",
+      folders: [
+        { display: "local-src", path: "/home/me/local-src", kind: "local" },
+        { display: "share", path: "//nas/share", kind: "network-drive" },
+      ],
+    };
+    expect(sessionFolderParts(folder).map((p) => p.isNetworkDrive)).toEqual([false, true]);
   });
 });

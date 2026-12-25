@@ -53,7 +53,9 @@ describe("loadPriceOverrides", () => {
       JSON.stringify({ "model-a": { cacheWrite5m: 1_000_000, input: 9_000_000 } }),
     );
     const overrides = loadPriceOverrides();
-    expect(overrides.get("model-a")?.has("cacheWrite5m")).toBe(false);
+    // cacheWrite5m is no longer even a PriceField (S16f) -- it can never be a
+    // Map key, which is exactly the "never read" property under test.
+    expect([...(overrides.get("model-a")?.keys() ?? [])]).not.toContain("cacheWrite5m");
     expect(overrides.get("model-a")?.get("input")).toBe(9_000_000);
   });
 });

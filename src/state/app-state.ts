@@ -192,7 +192,6 @@ function rebuildReport(): void {
     return;
   }
   report.value = buildReport(scanInput.sessions, scanInput.problems, {
-    zone: localZoneOffset,
     range: activeRange.value,
   });
 }
@@ -268,7 +267,6 @@ export async function runScan(): Promise<void> {
     const foundDiscovery = await discover(fs);
     discovery.value = foundDiscovery;
     const result = await scanDiscovery(fs, foundDiscovery, {
-      zone: localZoneOffset,
       range: activeRange.value,
       onPartial: (partial) => {
         report.value = partial;
@@ -278,7 +276,6 @@ export async function runScan(): Promise<void> {
     report.value = result.report;
     problemCount.value = result.problemCount;
     fullReport.value = buildReport(result.sessions, result.problems, {
-      zone: localZoneOffset,
       range: ALL_TIME,
     });
     scanState.value = "done";

@@ -38,7 +38,10 @@ import { costShare, unattributedCostMicroUsd } from "../model/report.js";
 import type { CostTotals, ModelBreakdown } from "../model/report-types.js";
 
 export type ModelScope =
-  { readonly kind: "all" } | { readonly kind: "group"; readonly label: string };
+  | { readonly kind: "all" }
+  | { readonly kind: "group"; readonly label: string }
+  /** S16f: the session page's model list. Renders no `models.scopeLabel` line. */
+  | { readonly kind: "session" };
 
 export interface ModelPanelProps {
   /** Rendered in the order given; never re-sorted (cf. S8 plan §2 Q6). */
@@ -51,7 +54,8 @@ export interface ModelPanelProps {
 export function ModelPanel(props: ModelPanelProps) {
   const { breakdown, totals, scope } = props;
   const unattributed = unattributedCostMicroUsd(totals, breakdown);
-  const scopeText = scope.kind === "all" ? t("models.scopeAll") : scope.label;
+  const scopeText =
+    scope.kind === "all" ? t("models.scopeAll") : scope.kind === "group" ? scope.label : null;
 
   return (
     <section
@@ -67,10 +71,16 @@ export function ModelPanel(props: ModelPanelProps) {
           section stays labelled for assistive technology through
           `aria-label` above — the parallel change on `TrendSection`
           (which lost its own heading with the disclosure) is what this
-          matches. */}
-      <div class="model-panel__scope">
-        <span data-testid="model-scope-label">{t("models.scopeLabel", { scope: scopeText })}</span>
-      </div>
+          matches. S16f: the session scope renders no scope line at all —
+          "session" is not a label worth repeating on a page that already
+          names the session. */}
+      {scopeText !== null && (
+        <div class="model-panel__scope">
+          <span data-testid="model-scope-label">
+            {t("models.scopeLabel", { scope: scopeText })}
+          </span>
+        </div>
+      )}
 
       {breakdown.models.length === 0 && unattributed === 0 ? (
         <p data-testid="model-empty">{t("models.empty")}</p>
@@ -113,6 +123,7 @@ export function ModelPanel(props: ModelPanelProps) {
                       barShare={model.costMicroUsd / maxCostMicroUsd}
                       barTestId="model-share-bar"
                       barData={{ "data-share": share.toFixed(4) }}
+                      approximate={false}
                       onOpen={null}
                       openTestId={null}
                     />
@@ -132,6 +143,7 @@ export function ModelPanel(props: ModelPanelProps) {
                     barShare={unattributed / maxCostMicroUsd}
                     barTestId="model-share-bar"
                     barData={null}
+                    approximate={false}
                     onOpen={null}
                     openTestId={null}
                   />

@@ -2,14 +2,7 @@ import { decodeText, splitLines } from "./encoding.js";
 import { toBool, toInt, toMicroUsd, toStringOrNull } from "./numbers.js";
 import { createProblemCollector, MAX_PROBLEMS_PER_SCOPE, type Problem } from "./problems.js";
 import { sessionIdFromCwd } from "./session-id.js";
-import { createToolUseCounter } from "./tool-usage.js";
-import type {
-  AuditSession,
-  ModelUsageRecord,
-  RequestRecord,
-  SubagentStats,
-  TokenUsage,
-} from "./audit-types.js";
+import type { AuditSession, ModelUsageRecord, RequestRecord, TokenUsage } from "./audit-types.js";
 
 /**
  * A faithful port of `parse_audit()` in `poc/cowork_costs.py`, split into an
@@ -32,7 +25,6 @@ function asRecord(value: unknown): Record<string, unknown> {
 export function createAuditAccumulator(sourceId: string): AuditAccumulator {
   const problemCollector = createProblemCollector();
   const requests: RequestRecord[] = [];
-  const toolUseCounter = createToolUseCounter();
   const lifecycle = { queued: 0, started: 0, completed: 0 };
   let cwd: string | null = null;
   let initModel: string | null = null;
@@ -61,20 +53,12 @@ export function createAuditAccumulator(sourceId: string): AuditAccumulator {
     const isError = toBool(obj.is_error);
 
     const usageRaw = asRecord(obj.usage);
-    const outputDetails = asRecord(usageRaw.output_tokens_details);
-    const cacheCreation = asRecord(usageRaw.cache_creation);
-    const serverToolUse = asRecord(usageRaw.server_tool_use);
 
     const usage: TokenUsage = {
       inputTokens: toInt(usageRaw.input_tokens),
       outputTokens: toInt(usageRaw.output_tokens),
-      thinkingTokens: toInt(outputDetails.thinking_tokens),
       cacheCreationInputTokens: toInt(usageRaw.cache_creation_input_tokens),
       cacheReadInputTokens: toInt(usageRaw.cache_read_input_tokens),
-      cacheCreation1hInputTokens: toInt(cacheCreation.ephemeral_1h_input_tokens),
-      cacheCreation5mInputTokens: toInt(cacheCreation.ephemeral_5m_input_tokens),
-      webSearchRequests: toInt(serverToolUse.web_search_requests),
-      webFetchRequests: toInt(serverToolUse.web_fetch_requests),
     };
 
     const modelUsageRaw = asRecord(obj.modelUsage);
@@ -94,23 +78,6 @@ export function createAuditAccumulator(sourceId: string): AuditAccumulator {
       };
     });
 
-    const subagentsRaw = obj.subagent_stats;
-    let subagents: SubagentStats | null = null;
-    if (subagentsRaw !== null && typeof subagentsRaw === "object" && !Array.isArray(subagentsRaw)) {
-      const s = subagentsRaw as Record<string, unknown>;
-      subagents = {
-        requested: toInt(s.requested),
-        spawned: toInt(s.spawned),
-        spawnedBySubagents: toInt(s.spawned_by_subagents),
-        startedInBackground: toInt(s.started_in_background),
-        completed: toInt(s.completed),
-        failed: toInt(s.failed),
-        killed: toInt(s.killed),
-        refused: toInt(s.refused),
-        maxDepth: toInt(s.max_depth),
-      };
-    }
-
     return {
       timestamp,
       costMicroUsd,
@@ -120,7 +87,6 @@ export function createAuditAccumulator(sourceId: string): AuditAccumulator {
       isError,
       usage,
       models,
-      subagents,
     };
   }
 
@@ -181,18 +147,11 @@ export function createAuditAccumulator(sourceId: string): AuditAccumulator {
         return;
       }
 
-      if (type === "assistant") {
-        // Delegated entirely to tool-usage.ts (S12 plan §2 Q2): this is the
-        // only place the parser reads an `assistant` line, and it reads
-        // nothing from it itself — the delegation is the whole branch.
-        toolUseCounter.addAssistantLine(obj);
-        return;
-      }
-
-      // Any other type — including the message-stream lines whose
-      // output_tokens field is a snapshot, not a total (see audit-types.ts,
-      // TokenUsage.outputTokens) — is ignored. Already counted in lineCount;
-      // not malformed, not a problem.
+      // Any other type — including `assistant` lines (never read; see MAP.md
+      // §4.1 — their output_tokens field is a snapshot, not a total, and
+      // their tool_use blocks are not counted since S16f removed the tool
+      // usage feature) — is ignored. Already counted in lineCount; not
+      // malformed, not a problem.
     },
     finish(): AuditSession {
       // Frozen and copied (S3 §5.2): a returned session must not change when
@@ -211,7 +170,6 @@ export function createAuditAccumulator(sourceId: string): AuditAccumulator {
         malformedLineCount,
         encoding: null,
         problems: [...problemCollector.problems],
-        toolUses: toolUseCounter.value,
       });
     },
   };

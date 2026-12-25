@@ -114,24 +114,10 @@ describe("ProjectList", () => {
     );
   });
 
-  it("the folder parts keep the absolute path out of the button's textContent", () => {
-    const group = groupRow({
-      key: "f",
-      label: {
-        kind: "folder",
-        folder: {
-          kind: "folders",
-          key: "/Users/e2e/project",
-          folders: [{ path: "/Users/e2e/project", display: "project", kind: "local" }],
-        },
-      },
-    });
-    render(<ProjectList groups={[group]} onOpen={() => {}} />);
-    const button = screen.getByTestId("group-open");
-    expect(button.textContent).not.toContain("/Users/e2e/project");
-    expect(button.textContent).toContain("project");
-    expect(screen.getByTestId("folder-part").getAttribute("title")).toBe("/Users/e2e/project");
-  });
+  // S16f: GroupLabel is project-only now (folder grouping removed entirely
+  // from the model); the equivalent path-containment guard for a session's
+  // own folder parts lives in `group-label.test.ts`'s `sessionFolderParts`
+  // tests, which is the only place a folder path still reaches a component.
 
   it("formats cost for the active locale in German and in English", () => {
     const group = namedGroup("a", "Alpha", { totals: totalsOf({ costMicroUsd: 1_234_560_000 }) });
