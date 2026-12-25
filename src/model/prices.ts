@@ -49,6 +49,21 @@ export const PRICE_FIELDS: readonly PriceField[] = [
   "webSearch",
 ];
 
+/**
+ * S16d §3.1: the four columns US-4.2 names, in column order. A SUBSET of
+ * `PRICE_FIELDS`, which keeps all six: `recompute.ts` still prices
+ * `cacheWrite5m` (its 5-minute bracket, until S16f) and `webSearch` (always
+ * at the list price, no column — US-4.2). Only these four are ever read
+ * from a stored or imported file, rendered as a column, or recorded as an
+ * override.
+ */
+export const EDITABLE_PRICE_FIELDS: readonly PriceField[] = [
+  "input",
+  "output",
+  "cacheWrite1h",
+  "cacheRead",
+];
+
 export type PriceUnit = "per-mtok" | "per-request";
 
 /** Drives the editor's per-column unit label and the recompute panel's price column. */

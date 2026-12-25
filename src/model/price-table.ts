@@ -10,6 +10,7 @@
  */
 import type { ModelTotal } from "./report-types.js";
 import {
+  EDITABLE_PRICE_FIELDS,
   PRICE_FIELDS,
   type ModelPrice,
   type PriceField,
@@ -26,13 +27,24 @@ export function priceOf(table: PriceTable, model: string): ModelPrice | null {
 /**
  * The merged, effective table (Q5): for each field, an override's value
  * (a number OR an explicit `null`) wins when present; otherwise the shipped
- * default's value for that field, or `null` when there is none. Includes
- * every model key mentioned in EITHER `defaults` OR `overrides` — a model
- * present only in `overrides` (e.g. imported for a model this machine's data
- * has never seen) still resolves, field by field, against nothing but
- * `null`.
+ * default's value for that field, or — ONLY when no shipped row exists for
+ * this model at all (S16d §3.5) — `fallback`'s value for that field. For a
+ * model WITH a shipped row the fallback is never consulted, even for a
+ * field the shipped row itself lists as `null`. Includes every model key
+ * mentioned in EITHER `defaults` OR `overrides` — a model present only in
+ * `overrides` (e.g. imported for a model this machine's data has never
+ * seen) still resolves, field by field.
+ *
+ * `fallback` is REQUIRED, not optional (LEARNINGS: "optional props are how a
+ * plan's test silently goes unwritten") — the call-site fan-out forces the
+ * tests to exist, and the real caller passes `DEFAULT_PRICE_FALLBACK`
+ * (`default-prices.ts`).
  */
-export function resolvePriceTable(defaults: PriceTable, overrides: PriceOverrides): PriceTable {
+export function resolvePriceTable(
+  defaults: PriceTable,
+  fallback: ModelPrice,
+  overrides: PriceOverrides,
+): PriceTable {
   const models = new Set<string>([...defaults.keys(), ...overrides.keys()]);
   const resolved = new Map<string, ModelPrice>();
 
@@ -50,8 +62,10 @@ export function resolvePriceTable(defaults: PriceTable, overrides: PriceOverride
     for (const field of PRICE_FIELDS) {
       if (override && override.has(field)) {
         price[field] = override.get(field)!;
+      } else if (defaultPrice !== null) {
+        price[field] = defaultPrice[field];
       } else {
-        price[field] = defaultPrice ? defaultPrice[field] : null;
+        price[field] = fallback[field];
       }
     }
     resolved.set(model, price);
@@ -72,8 +86,9 @@ export interface PriceRow {
   readonly model: string;
   readonly cells: Readonly<Record<PriceField, PriceCell>>;
   readonly hasDefault: boolean;
+  /** True iff an override exists for at least one EDITABLE field (S16d §3.2). */
   readonly isEdited: boolean;
-  /** Every field non-null -> S16 can price this model. */
+  /** Every EDITABLE field non-null -> S16 can price this model (S16d §3.5). */
   readonly isComplete: boolean;
   readonly inData: boolean;
   /** 0 when not in the data; the primary sort key for in-data rows. */
@@ -97,17 +112,23 @@ function buildRow(
     cacheRead: { value: null, defaultValue: null, isEdited: false },
     webSearch: { value: null, defaultValue: null, isEdited: false },
   };
-  let anyEdited = false;
-  let allComplete = true;
+  // The `cells` RECORD still covers all six fields — the type is unchanged
+  // (S16d §3.2) — but only EDITABLE_PRICE_FIELDS can ever carry an override
+  // (decodePriceJson/price-store filter the other two out before this is
+  // ever reached), and only EDITABLE_PRICE_FIELDS feed `isEdited`/`isComplete`.
   for (const field of PRICE_FIELDS) {
     const defaultValue = defaultPrice ? defaultPrice[field] : null;
     const isEdited = override !== undefined && override.has(field);
     const value = isEdited ? override!.get(field)! : defaultValue;
     cells[field] = { value, defaultValue, isEdited };
-    if (isEdited) {
+  }
+  let anyEdited = false;
+  let allComplete = true;
+  for (const field of EDITABLE_PRICE_FIELDS) {
+    if (cells[field].isEdited) {
       anyEdited = true;
     }
-    if (value === null) {
+    if (cells[field].value === null) {
       allComplete = false;
     }
   }
@@ -125,9 +146,12 @@ function buildRow(
 /**
  * `models` is `Report.models.models`, already cost descending (S15 plan
  * §5.3). Order: in-data rows kept in that exact order (never re-sorted),
- * then the remaining shipped-default-only models, sorted ascending BY CODE
- * UNIT — a bare string comparison, never `localeCompare` (LEARNINGS:
- * "`localeCompare` is the model layer's back door to i18n").
+ * then the models that carry an override but are NOT in the data (S16d D5 —
+ * an edited row for a model no longer in the data stays visible, marked),
+ * sorted ascending BY CODE UNIT — a bare string comparison, never
+ * `localeCompare` (LEARNINGS: "`localeCompare` is the model layer's back
+ * door to i18n"). A shipped-default-only model that the user never touched
+ * is no longer listed at all (the roadmap's removal, S16d).
  */
 export function buildPriceRows(
   models: readonly ModelTotal[],
@@ -139,8 +163,12 @@ export function buildPriceRows(
     buildRow(m.model, m.costMicroUsd, true, defaults, overrides),
   );
 
-  const otherModels = [...defaults.keys()].filter((model) => !inDataModels.has(model)).sort();
-  const otherRows = otherModels.map((model) => buildRow(model, 0, false, defaults, overrides));
+  const overrideOnlyModels = [...overrides.keys()]
+    .filter((model) => !inDataModels.has(model))
+    .sort();
+  const otherRows = overrideOnlyModels.map((model) =>
+    buildRow(model, 0, false, defaults, overrides),
+  );
 
   return Object.freeze([...inDataRows, ...otherRows]);
 }
@@ -184,13 +212,17 @@ export function resetAll(): PriceOverrides {
 
 const PRICE_JSON_FORMAT = "claude3pcost.prices";
 /**
- * S16 Q4b: bumped from 1 to 2 when `webSearch` was added as a sixth field.
- * `decodePriceJson` below treats every version identically and does not
- * range-check this number — a v1 file (missing `webSearch` on every model)
- * imports cleanly because an ABSENT field means "use the shipped default",
- * never "invalid" and never "null" (see the `Object.hasOwn` note below).
+ * S16d D4: bumped from 2 to 3 — the document now carries only the four
+ * EDITABLE fields (input, output, cacheWrite1h, cacheRead), never
+ * cacheWrite5m or webSearch. `decodePriceJson` below treats every version
+ * identically and does not range-check this number — an older (v1/v2) file,
+ * whose cacheWrite1h is read as the cache-write override and whose
+ * cacheWrite5m/webSearch keys are simply never read at all (D2: ignored,
+ * never rejected), imports cleanly because an ABSENT field means "use the
+ * shipped default", never "invalid" and never "null" (see the
+ * `Object.hasOwn` note below).
  */
-const PRICE_JSON_VERSION = 2;
+const PRICE_JSON_VERSION = 3;
 /** Never a real own property of anything this module builds — defence against prototype pollution
  * from an imported file (S15 plan §5.3): these keys are dropped, not merely rejected. */
 const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
@@ -203,20 +235,15 @@ function toDisplayUnit(value: PriceMicroUsdPerMtok | null): number | null {
 /**
  * Emits every row's EFFECTIVE (resolved) value, in human-readable USD per
  * Mtok — never the internal integer, since a file a colleague can read and
- * edit is the point (S15 plan §5.3).
+ * edit is the point (S15 plan §5.3). S16d D4: exactly the four EDITABLE
+ * fields — the document's `unit` line is now true of every field it
+ * contains.
  */
 export function encodePriceJson(rows: readonly PriceRow[]): string {
-  const prices: Record<string, Record<PriceField, number | null>> = {};
+  const prices: Record<string, Partial<Record<PriceField, number | null>>> = {};
   for (const row of rows) {
-    const entry: Record<PriceField, number | null> = {
-      input: null,
-      output: null,
-      cacheWrite5m: null,
-      cacheWrite1h: null,
-      cacheRead: null,
-      webSearch: null,
-    };
-    for (const field of PRICE_FIELDS) {
+    const entry: Partial<Record<PriceField, number | null>> = {};
+    for (const field of EDITABLE_PRICE_FIELDS) {
       entry[field] = toDisplayUnit(row.cells[field].value);
     }
     prices[row.model] = entry;
@@ -282,7 +309,11 @@ export function decodePriceJson(text: string, defaults: PriceTable): PriceDecode
     const defaultPrice = defaults.get(model) ?? null;
     const fieldOverrides = new Map<PriceField, PriceMicroUsdPerMtok | null>();
 
-    for (const field of PRICE_FIELDS) {
+    // S16d §3.2, D2: a key outside EDITABLE_PRICE_FIELDS (cacheWrite5m,
+    // webSearch — present in a v1/v2 file) is never even looked at, so it
+    // can never trip `reason: "value"` on a malformed value and is never
+    // recorded as an override (D2: ignored, never rejected).
+    for (const field of EDITABLE_PRICE_FIELDS) {
       // S16 Q4b, load-bearing: a field ABSENT from the raw object (true for
       // every field a v1 export never wrote) means "use the shipped
       // default" — no override is recorded for it at all. `rawPrice[field]`

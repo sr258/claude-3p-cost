@@ -1,8 +1,9 @@
 /**
  * The active date range as display text (S16b plan §5.1). Extracted from
- * `status-bar.tsx`'s private `rangePeriodText`, which the headline needs
- * verbatim — the same pattern as `group-label.ts`, a non-component `.ts`
- * living in `components/` with its own test file.
+ * the private `rangePeriodText` of the since-deleted `status-bar.tsx`
+ * (S16d), which the headline needs verbatim — the same pattern as
+ * `group-label.ts`, a non-component `.ts` living in `components/` with its
+ * own test file. The headline is now its only caller.
  */
 import { t, tDate } from "../i18n/index.js";
 import { isAllTime, type DateRange } from "../model/date-range.js";

@@ -130,8 +130,9 @@ formatted as `formatNumber(...) + " " + code` rather than via
 (`1.413,58 $`) or a wrong-order code, not NFR-7's `1.413,58 USD` /
 `1,413.58 USD`. The override is a bare locale string in `localStorage` under
 `claude3pcost.locale`, behind `src/services/locale-store.ts`. The DE/EN
-switcher (`src/components/language-switcher.tsx`) lives in a placeholder app
-bar for now; its final home is a settings screen (S15+ / S21).
+switcher (`src/components/language-switcher.tsx`) lives in the settings page
+(`src/components/settings-page.tsx`, S16d D13), reachable from every page via
+the app bar's settings button.
 
 ## Development Commands
 
@@ -220,11 +221,15 @@ claude-3p-cost/                        # repository root
 8. **Failures are collected, not thrown.** A bad file or line is recorded in a
    problem list and surfaced to the user; it never aborts a scan (NFR-3).
 9. **Navigation is a signal, pages are components.** The active page lives in
-   `state/app-state.ts` as `page`, a location union (S16c): `{kind: "start"}`,
-   `{kind: "project", projectKey}`, `{kind: "session", sessionId,
-   projectKey}` (the project it was opened from) or `{kind: "prices"}` (until
-   S16d). The page *is* the scope — there is no separate grouping, expansion
-   or scope state at all. `reportTab` is one signal, reset by `openStart()`/
+   `state/app-state.ts` as `page`, a location union (S16c). `ReportLocation`
+   is `{kind: "start"}`, `{kind: "project", projectKey}` or
+   `{kind: "session", sessionId, projectKey}` (the project it was opened
+   from); `Page` is `ReportLocation | {kind: "settings", from:
+   ReportLocation}` (S16d, replacing `{kind: "prices"}`) — `closeSettings`
+   restores `from` directly, bypassing `openProject`/`openSession`/
+   `openStart`, so `reportTab` survives a settings visit. The page *is* the
+   scope — there is no separate grouping, expansion or scope state at all.
+   `reportTab` is one signal, reset by `openStart()`/
    `openProject()`, including the pages' own back links. It is not
    persisted — persistence of preferences belongs to the settings screen
    (S21), like the date range, the sort order and `trendGranularity` before
@@ -265,8 +270,10 @@ architecture rule is a claim that needs a test).
   a descendant's `title` does not enter its ancestor button's accessible
   name, so the row-open button stays correctly named from its visible text
   alone). `--c3p-content-max` is the single width authority for
-  `.app-bar`, `.app-nav`, `.status-bar` and `.page` — never a second
-  hardcoded `max-width`.
+  `.app-bar` and `.page` — never a second hardcoded `max-width`. (`.app-nav`
+  and `.status-bar` no longer exist: S16d's `AppBar` absorbs both, and the
+  settings page is reached from every page rather than navigated to via a
+  nav strip.)
 
 ## Data Model Essentials
 
@@ -371,6 +378,29 @@ The full picture is in `MAP.md` §4. The things that will bite you:
   (which does read `usage`) and S16's recomputation table show DIFFERENT
   numbers for the same session on purpose; they answer different questions and
   must never share a display.
+- **`ModelPrice` keeps six fields; only four are user-editable.**
+  `PRICE_FIELDS` (`src/model/prices.ts`) is still all six; S16d adds
+  `EDITABLE_PRICE_FIELDS` (`input`, `output`, `cacheWrite1h`, `cacheRead`) —
+  the price table has no column for `cacheWrite5m` or `webSearch`, which
+  always resolve from the shipped defaults, and `webSearch` resolves from
+  `DEFAULT_PRICE_FALLBACK` (`src/model/default-prices.ts`) for a model with
+  no shipped row at all, because US-4.2 prices web search at the list price
+  regardless. A `cacheWrite5m` or `webSearch` value in a stored or imported
+  file is **ignored, never rejected** — `decodePriceJson` and
+  `price-store.ts`'s loader iterate only `EDITABLE_PRICE_FIELDS`. The price
+  export format is version 3, carrying only the four editable fields; an
+  older build reading a v3 file (or a v3 reader loading an older file) falls
+  back to the shipped defaults for anything absent, through `Object.hasOwn`,
+  rather than erroring. A model no longer in the data keeps its price row
+  if, and only if, the user edited it — marked `inData: false`, still
+  visible, exportable and resettable (`buildPriceRows`'s tail is built from
+  `overrides.keys()`, not `defaults.keys()`); an untouched shipped-default
+  row for a model no longer in the data does not show at all (REQUIREMENTS.md
+  US-4.2, D5). And **everything in the settings page, and the price JSON
+  export, reads `fullReport` (the range-independent, `ALL_TIME` view built
+  once per successful scan) rather than the range-filtered `report`** — a
+  model excluded from the current date range must not vanish from its own
+  price row or from an export (S16d D17).
 
 ## Testing
 

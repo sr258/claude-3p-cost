@@ -92,6 +92,28 @@ describe("scanDiscovery", () => {
     expect(problem!.scope).toBe("sess-bad");
   });
 
+  it("problemCount counts past the cap while problems stops at it (D18)", async () => {
+    // 25 unreadable sessions, all in one scope-free collector: the cap of 20
+    // bounds `problems`, but `problemCount` must report the true total.
+    const sessions: DiscoveredSession[] = Array.from({ length: 25 }, (_, i) => ({
+      sessionId: `sess-bad-${i}`,
+      auditPath: `root/acct/profile/sess-bad-${i}/audit.jsonl`,
+      rootPath: "root",
+      accountId: "acct",
+      profileId: "profile",
+    }));
+    const fs = createFakeFileSystem({
+      auditLogs: {},
+      unreadableFiles: sessions.map((s) => s.auditPath),
+    });
+
+    const { problems, problemCount } = await scanDiscovery(fs, discoveryOf(sessions));
+
+    expect(problemCount).toBe(25);
+    expect(problems.length).toBeLessThanOrEqual(20);
+    expect(problems.length).toBeLessThan(problemCount);
+  });
+
   it("reports progress once per session", async () => {
     const secondSession: DiscoveredSession = {
       sessionId: "sess-second",

@@ -43,8 +43,13 @@ import type {
  */
 export const DEFAULT_PRICES_AS_OF = "2026-09-21";
 
-/** S16 Q4: a flat $0.01/request for every model, shipped under the same "as of" date above. */
-const WEB_SEARCH_PRICE: PriceMicroUsdPerRequest = 10_000;
+/**
+ * S16 Q4: a flat $0.01/request for every model, shipped under the same "as of" date above.
+ * Exported as `WEB_SEARCH_LIST_PRICE` (S16d §3.5) because `DEFAULT_PRICE_FALLBACK` below needs
+ * the identical value for a model that has no shipped row at all.
+ */
+export const WEB_SEARCH_LIST_PRICE: PriceMicroUsdPerRequest = 10_000;
+const WEB_SEARCH_PRICE = WEB_SEARCH_LIST_PRICE;
 
 interface BaseRate {
   readonly model: string;
@@ -88,3 +93,23 @@ function buildDefaultPrices(): PriceTable {
 }
 
 export const DEFAULT_PRICES: PriceTable = buildDefaultPrices();
+
+/**
+ * S16d §3.5: the field-wise fallback `resolvePriceTable` consults for a
+ * model with NO shipped default row at all. Every editable field (US-4.2's
+ * four columns) is unknown — there is no list price to assume, only what
+ * the user enters — and `webSearch` resolves to the flat list rate, because
+ * US-4.2 prices web search at the list price for every model, with no
+ * column to ever leave it unknown. `cacheWrite5m` stays `null` too: it has
+ * no column either, but unlike `webSearch` it is a BRACKET input
+ * (`recompute.ts`'s Q3b), not an exclusion predicate, so a no-default model
+ * simply reports no bracket rather than needing an invented price.
+ */
+export const DEFAULT_PRICE_FALLBACK: ModelPrice = Object.freeze({
+  input: null,
+  output: null,
+  cacheWrite5m: null,
+  cacheWrite1h: null,
+  cacheRead: null,
+  webSearch: WEB_SEARCH_LIST_PRICE,
+});

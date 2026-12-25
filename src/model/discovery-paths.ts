@@ -3,7 +3,7 @@
  * I/O. Callers supply the environment; that keeps this module testable
  * without mocking the host.
  */
-import { joinPath, normalizePath } from "./paths.js";
+import { joinPath, normalizePath, pathBasename } from "./paths.js";
 
 export type HostPlatform = "windows" | "macos" | "linux";
 
@@ -20,6 +20,26 @@ export interface RootCandidate {
   /** For display and for the US-1.1 empty state: the UNEXPANDED form. */
   readonly label: string;
   readonly origin: "auto" | "manual";
+}
+
+/**
+ * NFR-6: the only text of a root that may ever be VISIBLE.
+ *
+ * `label` is safe for an `"auto"` candidate — it is the unexpanded pattern
+ * form (`%APPDATA%\Claude\…`) built below. It is NOT safe for a `"manual"`
+ * one: `filesystem-tauri.ts`'s `rootCandidates` and `folder-picker.ts` both
+ * set `label: path` for a folder the user picked, so rendering `label`
+ * straight out puts an absolute path into `textContent` — the surface an
+ * export or a clipboard copy reads. A manual candidate is therefore reduced
+ * to its basename, exactly as the manual-folder list does; the full path
+ * stays in `title` only, with no `visually-hidden` copy (CLAUDE.md's
+ * documented NFR-6 exception for path hover text).
+ *
+ * Shared by `empty-state.tsx` and `settings-page.tsx` — both render root
+ * lists, and a second copy of this rule is a second place for it to rot.
+ */
+export function rootDisplayLabel(candidate: RootCandidate): string {
+  return candidate.origin === "manual" ? pathBasename(candidate.path) : candidate.label;
 }
 
 function candidateOrNull(

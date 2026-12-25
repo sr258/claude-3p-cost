@@ -67,10 +67,17 @@ test("switching language re-renders the cost cells in the other locale", async (
   const firstCostCell = page.getByTestId("group-row").first().getByTestId("cell-cost");
   await expect(firstCostCell).toHaveText(formatCurrency("en", 1234.56));
 
+  // S16d: the language switch moved into settings (D13), reached via the
+  // app bar's settings button; `closeSettings` (D9) returns to this page.
+  await page.getByTestId("app-bar-settings").click();
+  await page.getByTestId("settings-page").waitFor();
+
   // Positional, not by accessible name: the German button is always first in
   // DOM order regardless of the active locale (never click by translated
   // text — the trap ROADMAP.md names for this session).
   await page.getByTestId("language-switcher").locator("button").first().click();
+
+  await page.getByTestId("back-link").click();
 
   await expect(firstCostCell).toHaveText(formatCurrency("de", 1234.56));
 });

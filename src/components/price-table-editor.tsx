@@ -1,19 +1,23 @@
 /**
- * US-4.2's price table editor (S15 plan §5.5). Presentational: receives rows
- * plus callbacks, holds only the transient text of the cell currently being
- * edited, an in-app confirmation state (Q4: no OS modal, keyboard-operable),
- * and the last export/import status message.
+ * US-4.2's price table editor (S15 plan §5.5; S16d §3.2/§3.5/§4.2 cut it
+ * down to the four EDITABLE columns and removed the "other models"
+ * disclosure).
  *
  * Editing is immediate, per field, on commit — blur or Enter (Q3) — no
  * draft state, no save button, no undo stack. `▊`/`data-edited` marks an
  * edited cell, always paired with the `prices.edited` text and the
  * `prices.defaultHint` line — never colour alone (NFR-11).
+ *
+ * `rows` is expected to already be `buildPriceRows`' output: in-data rows
+ * first, then S16d D5's tail of edited rows for a model no longer in the
+ * data (`row.inData === false`), marked with `prices.notInData`. A
+ * shipped-default-only model the user never touched is no longer listed at
+ * all — there is no "other models" toggle any more.
  */
 import { useState } from "preact/hooks";
 import { t, tDate, tNumber, tPlural } from "../i18n/index.js";
 import {
-  PRICE_FIELD_UNIT,
-  PRICE_FIELDS,
+  EDITABLE_PRICE_FIELDS,
   type PriceField,
   type PriceMicroUsdPerMtok,
 } from "../model/prices.js";
@@ -22,7 +26,7 @@ import type { PriceDecode, PriceRow } from "../model/price-table.js";
 import type { ExportOutcome, ImportOutcome } from "../services/price-export.js";
 
 export interface PriceTableEditorProps {
-  /** `buildPriceRows` output: in-data rows first, then default-only rows. */
+  /** `buildPriceRows` output: in-data rows first, then D5's marked tail. */
   readonly rows: readonly PriceRow[];
   /** `DEFAULT_PRICES_AS_OF`, an ISO day string. */
   readonly asOfDate: string;
@@ -56,8 +60,17 @@ function asOfInstant(isoDay: string): Date {
   return new Date(`${isoDay}T00:00:00Z`);
 }
 
+/**
+ * The draft/invalid-cell map key. The U+0001 separator is written as an
+ * ESCAPE, never as the raw byte (LEARNINGS: "a raw U+0000 in a TypeScript
+ * source survives tsc, ESLint and Prettier unremarked" — the same is true of
+ * U+0001, which is what this file shipped with before S16d). A model name
+ * cannot contain it, so no `(model, field)` pair can collide with another —
+ * a property that does NOT follow from bare concatenation once a future
+ * field name is a suffix of another.
+ */
 function cellKey(model: string, field: PriceField): string {
-  return `${model}${field}`;
+  return `${model}\u0001${field}`;
 }
 
 function defaultHintValue(defaultValue: PriceMicroUsdPerMtok | null): string | null {
@@ -73,7 +86,9 @@ function defaultHintValue(defaultValue: PriceMicroUsdPerMtok | null): string | n
  * a `Record<PriceField, TranslationKey>` lookup widens to the whole
  * `TranslationKey` union, and `TArgs<TranslationKey>` then (correctly)
  * demands a params argument because SOME translation keys have one. An
- * explicit switch keeps every call site a literal.
+ * explicit switch keeps every call site a literal. D3: the cache-write
+ * column is labelled "Cache-Write" / "Cache write" — `cacheWrite1h` is the
+ * only cache-write price the user can ever edit.
  */
 function columnLabel(field: PriceField): string {
   switch (field) {
@@ -81,38 +96,15 @@ function columnLabel(field: PriceField): string {
       return t("prices.columnInput");
     case "output":
       return t("prices.columnOutput");
-    case "cacheWrite5m":
-      return t("prices.columnCacheWrite5m");
     case "cacheWrite1h":
-      return t("prices.columnCacheWrite1h");
+      return t("prices.columnCacheWrite");
     case "cacheRead":
       return t("prices.columnCacheRead");
+    case "cacheWrite5m":
     case "webSearch":
-      return t("prices.columnWebSearch");
+      // Not reachable: EDITABLE_PRICE_FIELDS never contains these two.
+      return field;
   }
-}
-
-/**
- * S16 §5.4: the table-wide "USD per 1M tokens" line is false the moment the
- * sixth, per-request column exists — replaced by a per-column unit label so
- * the one column not denominated per Mtok stays unambiguous in both locales.
- */
-function columnUnit(field: PriceField): string {
-  return PRICE_FIELD_UNIT[field] === "per-request"
-    ? t("prices.unitPerRequest")
-    : t("prices.unitPerMtok");
-}
-
-/** The column label plus its own unit line (S16 §5.4) — used by both the main and "other models" tables. */
-function ColumnHeaderContent({ field }: { readonly field: PriceField }) {
-  return (
-    <>
-      {columnLabel(field)}
-      <div class="price-table__column-unit" data-testid={`price-column-unit-${field}`}>
-        {columnUnit(field)}
-      </div>
-    </>
-  );
 }
 
 export function PriceTableEditor(props: PriceTableEditorProps) {
@@ -130,11 +122,8 @@ export function PriceTableEditor(props: PriceTableEditorProps) {
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [invalidCells, setInvalidCells] = useState<ReadonlySet<string>>(new Set());
   const [pendingAction, setPendingAction] = useState<"resetAll" | "import" | null>(null);
-  const [otherModelsOpen, setOtherModelsOpen] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
-  const inDataRows = rows.filter((r) => r.inData);
-  const otherRows = rows.filter((r) => !r.inData);
   const incompleteCount = rows.filter((r) => r.inData && !r.isComplete).length;
 
   function commitCell(row: PriceRow, field: PriceField, rawText: string): void {
@@ -234,25 +223,45 @@ export function PriceTableEditor(props: PriceTableEditorProps) {
 
   function renderRow(row: PriceRow) {
     return (
-      <tr key={row.model} data-testid="price-row" data-model={row.model}>
-        <th scope="row" class="price-table__model">
-          {row.model}
-        </th>
-        {PRICE_FIELDS.map((field) => renderCell(row, field))}
-        <td class="price-table__reset-cell">
-          {row.isEdited && (
-            <button
-              type="button"
-              class="c3p-btn c3p-btn--quiet price-table__reset-row"
-              data-testid={`price-reset-${row.model}`}
-              aria-label={t("prices.resetRow", { model: row.model })}
-              onClick={() => onResetRow(row.model)}
+      <>
+        <tr key={row.model} data-testid="price-row" data-model={row.model}>
+          <th scope="row" class="price-table__model">
+            {row.model}
+          </th>
+          {EDITABLE_PRICE_FIELDS.map((field) => renderCell(row, field))}
+          <td class="price-table__reset-cell">
+            {row.isEdited && (
+              <button
+                type="button"
+                class="c3p-btn c3p-btn--quiet price-table__reset-row"
+                data-testid={`price-reset-${row.model}`}
+                aria-label={t("prices.resetRow", { model: row.model })}
+                onClick={() => onResetRow(row.model)}
+              >
+                <span aria-hidden="true">↺</span>
+              </button>
+            )}
+          </td>
+        </tr>
+        {!row.hasDefault && row.inData && (
+          <tr>
+            <td colSpan={EDITABLE_PRICE_FIELDS.length + 2} class="price-table__no-default">
+              {t("prices.noDefault")}
+            </td>
+          </tr>
+        )}
+        {!row.inData && (
+          <tr>
+            <td
+              colSpan={EDITABLE_PRICE_FIELDS.length + 2}
+              class="price-table__row-note"
+              data-testid={`price-row-not-in-data-${row.model}`}
             >
-              <span aria-hidden="true">↺</span>
-            </button>
-          )}
-        </td>
-      </tr>
+              {t("prices.notInData")}
+            </td>
+          </tr>
+        )}
+      </>
     );
   }
 
@@ -339,59 +348,19 @@ export function PriceTableEditor(props: PriceTableEditorProps) {
         <thead>
           <tr>
             <th scope="col">{t("prices.columnModel")}</th>
-            {PRICE_FIELDS.map((field) => (
+            {EDITABLE_PRICE_FIELDS.map((field) => (
               <th scope="col" key={field}>
-                <ColumnHeaderContent field={field} />
+                {columnLabel(field)}
               </th>
             ))}
             <th scope="col" aria-hidden="true" />
           </tr>
         </thead>
-        <tbody>
-          {inDataRows.map((row) => (
-            <>
-              {renderRow(row)}
-              {!row.hasDefault && (
-                <tr>
-                  <td colSpan={PRICE_FIELDS.length + 2} class="price-table__no-default">
-                    {t("prices.noDefault")}
-                  </td>
-                </tr>
-              )}
-            </>
-          ))}
-        </tbody>
+        <tbody>{rows.map((row) => renderRow(row))}</tbody>
       </table>
-
-      {otherRows.length > 0 && (
-        <div class="price-table-editor__other-models">
-          <button
-            type="button"
-            class="c3p-btn c3p-btn--quiet"
-            data-testid="price-other-models-toggle"
-            aria-expanded={otherModelsOpen}
-            onClick={() => setOtherModelsOpen(!otherModelsOpen)}
-          >
-            {t("prices.otherModels", { count: tNumber(otherRows.length) })}
-          </button>
-          {otherModelsOpen && (
-            <table class="price-table price-table--other" data-testid="price-other-models-table">
-              <thead>
-                <tr>
-                  <th scope="col">{t("prices.columnModel")}</th>
-                  {PRICE_FIELDS.map((field) => (
-                    <th scope="col" key={field}>
-                      <ColumnHeaderContent field={field} />
-                    </th>
-                  ))}
-                  <th scope="col" aria-hidden="true" />
-                </tr>
-              </thead>
-              <tbody>{otherRows.map((row) => renderRow(row))}</tbody>
-            </table>
-          )}
-        </div>
-      )}
+      <p class="price-table-editor__unit" data-testid="prices-unit">
+        {t("prices.unitPerMtok")}
+      </p>
 
       {incompleteCount > 0 && (
         <p class="price-table-editor__incomplete" data-testid="price-incomplete">

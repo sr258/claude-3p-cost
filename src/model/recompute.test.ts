@@ -7,7 +7,15 @@ import {
   recomputeSessions,
   type RecomputeCategory,
 } from "./recompute.js";
-import type { ModelPrice, PriceTable } from "./prices.js";
+import type {
+  ModelPrice,
+  PriceField,
+  PriceMicroUsdPerMtok,
+  PriceOverrides,
+  PriceTable,
+} from "./prices.js";
+import { DEFAULT_PRICE_FALLBACK, DEFAULT_PRICES, WEB_SEARCH_LIST_PRICE } from "./default-prices.js";
+import { resolvePriceTable } from "./price-table.js";
 import type { ModelBreakdown, ModelTotal, Report, SessionRow } from "./report-types.js";
 import type { RequestRecord } from "./audit-types.js";
 import { ALL_TIME } from "./date-range.js";
@@ -504,5 +512,56 @@ describe("CATEGORY_PRICE_FIELD", () => {
     expect([...categories].sort()).toEqual(
       ["cacheRead", "cacheWrite", "input", "output", "webSearch"].sort(),
     );
+  });
+});
+
+/**
+ * S16d §3.5's composite: a model with NO shipped default row, whose four
+ * editable prices the user HAS filled in, and which has web-search requests
+ * but no shipped webSearch price, must still be INCLUDED and priced at the
+ * list rate — never excluded for lacking a webSearch price, since US-4.2
+ * gives that field no column the user could ever fill in.
+ *
+ * The price table here is built by the REAL `resolvePriceTable` from the
+ * REAL `DEFAULT_PRICES` and `DEFAULT_PRICE_FALLBACK`, not hand-assembled:
+ * hand-building the `ModelPrice` would pre-fill `webSearch` and assume away
+ * the only thing that can go wrong (LEARNINGS: "hand-built literals are not
+ * a substitute for a fixture when the step under test is the one that
+ * populates the field"). Removing the fallback from `resolvePriceTable`
+ * must fail this test, which is §7.5's control 2.
+ */
+describe("a model with no shipped default (S16d §3.5)", () => {
+  it("is included and prices web search at the shipped fallback's list rate", () => {
+    const model = "hausmodell-x";
+    expect(DEFAULT_PRICES.has(model)).toBe(false); // precondition: no shipped row
+
+    const overrides: PriceOverrides = new Map([
+      [
+        model,
+        new Map<PriceField, PriceMicroUsdPerMtok | null>([
+          ["input", 1_000_000],
+          ["output", 2_000_000],
+          ["cacheWrite1h", 3_000_000],
+          ["cacheRead", 4_000_000],
+        ]),
+      ],
+    ]);
+    const priceTable = resolvePriceTable(DEFAULT_PRICES, DEFAULT_PRICE_FALLBACK, overrides);
+
+    const result = recomputeBreakdown(
+      breakdown([modelTotal({ model, costMicroUsd: 1000, webSearchRequests: 3 })]),
+      priceTable,
+    );
+
+    expect(result.excluded.sessions).toBe(0);
+    const row = result.models[0]!;
+    expect(row.priced).toBe(true);
+    expect(row.webSearchRequests).toBe(3);
+    const webSearchLine = row.lines.find((l) => l.category === "webSearch")!;
+    expect(webSearchLine.amountMicroUsd).toBe(3 * WEB_SEARCH_LIST_PRICE);
+    // And the composite's other half: the four editable prices the user did
+    // fill in are the ones actually charged, so the row is really priced
+    // rather than merely "not excluded".
+    expect(row.costMicroUsd).toBeGreaterThan(0);
   });
 });

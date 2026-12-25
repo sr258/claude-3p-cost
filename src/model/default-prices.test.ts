@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_PRICES, DEFAULT_PRICES_AS_OF } from "./default-prices.js";
-import { PRICE_FIELDS } from "./prices.js";
+import {
+  DEFAULT_PRICE_FALLBACK,
+  DEFAULT_PRICES,
+  DEFAULT_PRICES_AS_OF,
+  WEB_SEARCH_LIST_PRICE,
+} from "./default-prices.js";
+import { EDITABLE_PRICE_FIELDS, PRICE_FIELDS } from "./prices.js";
 
 /**
  * The eight distinct `modelUsage` keys observed in the reference tree
@@ -65,5 +70,18 @@ describe("DEFAULT_PRICES", () => {
 describe("DEFAULT_PRICES_AS_OF", () => {
   it("is an ISO day string", () => {
     expect(DEFAULT_PRICES_AS_OF).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+});
+
+describe("DEFAULT_PRICE_FALLBACK", () => {
+  it("the fallback prices web search at the list rate and leaves every editable field unknown", () => {
+    expect(DEFAULT_PRICE_FALLBACK.webSearch).toBe(WEB_SEARCH_LIST_PRICE);
+    for (const field of EDITABLE_PRICE_FIELDS) {
+      expect(DEFAULT_PRICE_FALLBACK[field]).toBeNull();
+    }
+    // cacheWrite5m: no column either, but a bracket input, not an exclusion
+    // predicate (recompute.ts's Q3b) — also left unknown, deliberately.
+    expect(DEFAULT_PRICE_FALLBACK.cacheWrite5m).toBeNull();
+    expect(PRICE_FIELDS.every((field) => field in DEFAULT_PRICE_FALLBACK)).toBe(true);
   });
 });

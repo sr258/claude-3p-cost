@@ -22,6 +22,22 @@ function price(input: number): ModelPrice {
   };
 }
 
+/**
+ * The fallback this file's tests inject is deliberately NOT a value a
+ * shipped constant could produce (LEARNINGS: "an injectable dependency
+ * whose default agrees with the injection on every fixture is untested by
+ * construction") — every editable field is a distinctive sentinel, and
+ * webSearch is a value DEFAULT_PRICE_FALLBACK's real 10_000 is not.
+ */
+const SYNTHETIC_FALLBACK: ModelPrice = {
+  input: null,
+  output: null,
+  cacheWrite5m: null,
+  cacheWrite1h: null,
+  cacheRead: null,
+  webSearch: 777_777,
+};
+
 function modelTotal(model: string, costMicroUsd: number): ModelTotal {
   return {
     model,
@@ -48,13 +64,13 @@ const DEFAULTS: PriceTable = new Map([
 
 describe("resolvePriceTable", () => {
   it("leaves an unedited model at its default", () => {
-    const resolved = resolvePriceTable(DEFAULTS, new Map());
+    const resolved = resolvePriceTable(DEFAULTS, SYNTHETIC_FALLBACK, new Map());
     expect(resolved.get("model-a")).toEqual(price(5_000_000));
   });
 
   it("applies a single-field override and leaves the other four at default", () => {
     const overrides = overridesOf([["model-a", [["input", 9_000_000]]]]);
-    const resolved = resolvePriceTable(DEFAULTS, overrides);
+    const resolved = resolvePriceTable(DEFAULTS, SYNTHETIC_FALLBACK, overrides);
     const row = resolved.get("model-a")!;
     expect(row.input).toBe(9_000_000);
     expect(row.output).toBe(price(5_000_000).output);
@@ -65,16 +81,17 @@ describe("resolvePriceTable", () => {
 
   it("applies a null override as unknown, not as the default", () => {
     const overrides = overridesOf([["model-a", [["input", null]]]]);
-    const resolved = resolvePriceTable(DEFAULTS, overrides);
+    const resolved = resolvePriceTable(DEFAULTS, SYNTHETIC_FALLBACK, overrides);
     expect(resolved.get("model-a")!.input).toBeNull();
   });
 
-  it("keeps a model with no default and no override entirely unknown", () => {
+  it("keeps a model with no default and no override entirely unknown except the fallback's webSearch", () => {
     // An override ENTRY exists for the model (an empty per-field map), but no
     // field is actually overridden, and no default exists either — every
-    // field must resolve to null, not to some accidental fallback.
+    // editable field must resolve to null; webSearch resolves from the
+    // fallback (S16d §3.5), never from some accidental default.
     const overrides = overridesOf([["hausmodell-x", []]]);
-    const resolved = resolvePriceTable(DEFAULTS, overrides);
+    const resolved = resolvePriceTable(DEFAULTS, SYNTHETIC_FALLBACK, overrides);
     const row = resolved.get("hausmodell-x")!;
     expect(row).toEqual({
       input: null,
@@ -82,8 +99,34 @@ describe("resolvePriceTable", () => {
       cacheWrite5m: null,
       cacheWrite1h: null,
       cacheRead: null,
-      webSearch: null,
+      webSearch: 777_777,
     });
+  });
+
+  it("a model with no shipped default resolves web search from the fallback", () => {
+    const overrides = overridesOf([
+      [
+        "hausmodell-x",
+        [
+          ["input", 1_000_000],
+          ["output", 2_000_000],
+          ["cacheWrite1h", 3_000_000],
+          ["cacheRead", 4_000_000],
+        ],
+      ],
+    ]);
+    const resolved = resolvePriceTable(DEFAULTS, SYNTHETIC_FALLBACK, overrides);
+    const row = resolved.get("hausmodell-x")!;
+    expect(row.webSearch).toBe(777_777);
+    expect(row.input).toBe(1_000_000);
+  });
+
+  it("a model with a shipped default never consults the fallback", () => {
+    // SYNTHETIC_FALLBACK's webSearch (777_777) must never leak into a model
+    // that HAS a shipped row, even though that row's own webSearch (10_000,
+    // via `price()`) differs from the fallback.
+    const resolved = resolvePriceTable(DEFAULTS, SYNTHETIC_FALLBACK, new Map());
+    expect(resolved.get("model-a")!.webSearch).toBe(10_000);
   });
 });
 
@@ -98,16 +141,7 @@ describe("buildPriceRows", () => {
     expect(row.isEdited).toBe(true);
   });
 
-  it("orders in-data rows by cost descending and default-only rows by code unit", () => {
-    // A deliberately REVERSED synthetic default table (LEARNINGS: "an
-    // injectable dependency whose default agrees with the injection on
-    // every fixture is untested by construction") — no shipped constant
-    // orders "zzz-model" before "aaa-model".
-    const reversedDefaults: PriceTable = new Map([
-      ["zzz-model", price(1_000_000)],
-      ["aaa-model", price(2_000_000)],
-      ["mmm-model", price(3_000_000)],
-    ]);
+  it("orders in-data rows by cost descending and override-only rows by code unit", () => {
     const models = [modelTotal("low-cost", 10), modelTotal("high-cost", 1000)];
     // NOTE: buildPriceRows keeps the IN-DATA order given, cost-descending is
     // the caller's responsibility (Report.models.models already provides
@@ -115,23 +149,41 @@ describe("buildPriceRows", () => {
     const inDataInCostOrder = [modelTotal("high-cost", 1000), modelTotal("low-cost", 10)];
     void models;
 
-    const rows = buildPriceRows(inDataInCostOrder, reversedDefaults, new Map());
+    // S16d D5: the tail now comes from OVERRIDES, not from the default
+    // table's remaining keys — a model with a shipped default the user
+    // never touched is no longer listed at all.
+    const overrides = overridesOf([
+      ["zzz-model", [["input", 1]]],
+      ["aaa-model", [["input", 2]]],
+      ["mmm-model", [["input", 3]]],
+    ]);
+
+    const rows = buildPriceRows(inDataInCostOrder, DEFAULTS, overrides);
 
     const inData = rows.filter((r) => r.inData);
     const otherModels = rows.filter((r) => !r.inData).map((r) => r.model);
 
     expect(inData.map((r) => r.model)).toEqual(["high-cost", "low-cost"]);
-    // Code-unit order, NOT the reversed table's insertion order and NOT
-    // alphabetic-by-collation (which would agree here anyway — the point is
-    // it does not depend on Intl.Collator at all).
+    // Code-unit order, never `localeCompare`/`Intl.Collator`.
     expect(otherModels).toEqual(["aaa-model", "mmm-model", "zzz-model"]);
   });
 
+  it("buildPriceRows no longer lists shipped-default-only models", () => {
+    // DEFAULTS has model-a and model-b; neither is in the data and neither
+    // carries an override — the roadmap's removal.
+    const rows = buildPriceRows([], DEFAULTS, new Map());
+    expect(rows).toEqual([]);
+  });
+
+  it("buildPriceRows lists an override-only model, marked not-in-data", () => {
+    const overrides = overridesOf([["ghost-model", [["input", 1_000_000]]]]);
+    const rows = buildPriceRows([], DEFAULTS, overrides);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.model).toBe("ghost-model");
+    expect(rows[0]!.inData).toBe(false);
+  });
+
   it("emits an empty row for a model in the data with no shipped default", () => {
-    // Synthetic fixture — inert on real reference data, per LEARNINGS ("a
-    // regression pin computed from real data cannot prove a guard-rail that
-    // happens to be a no-op on that data"): with [1m] defaults shipped,
-    // every model in the reference tree has a complete default.
     const rows = buildPriceRows([modelTotal("hausmodell-x", 42)], DEFAULTS, new Map());
     const row = rows[0]!;
     expect(row.hasDefault).toBe(false);
@@ -167,10 +219,57 @@ describe("buildPriceRows", () => {
     expect(longContext.cells.input.value).toBe(2_000_000);
   });
 
-  it("isComplete is false when any one field is null", () => {
+  it("isComplete is false when any one editable field is null", () => {
     const overrides = overridesOf([["model-a", [["input", null]]]]);
     const rows = buildPriceRows([modelTotal("model-a", 10)], DEFAULTS, overrides);
     expect(rows[0]!.isComplete).toBe(false);
+  });
+
+  it("a no-default row with all four editable prices filled is complete", () => {
+    const overrides = overridesOf([
+      [
+        "hausmodell-x",
+        [
+          ["input", 1_000_000],
+          ["output", 2_000_000],
+          ["cacheWrite1h", 3_000_000],
+          ["cacheRead", 4_000_000],
+        ],
+      ],
+    ]);
+    const rows = buildPriceRows([modelTotal("hausmodell-x", 10)], DEFAULTS, overrides);
+    // cacheWrite5m and webSearch are both still null (no default, no
+    // fallback applied by buildPriceRows), yet isComplete only ranges over
+    // the four editable fields.
+    expect(rows[0]!.cells.cacheWrite5m.value).toBeNull();
+    expect(rows[0]!.isComplete).toBe(true);
+  });
+
+  it("an imported row for a model not in the data, differing from the defaults, becomes a marked row", () => {
+    const json = encodePriceJson(
+      buildPriceRows(
+        [modelTotal("model-a", 10)],
+        DEFAULTS,
+        overridesOf([["model-a", [["input", 9_000_000]]]]),
+      ),
+    );
+    const decoded = decodePriceJson(json, DEFAULTS);
+    expect(decoded.kind).toBe("ok");
+    if (decoded.kind !== "ok") return;
+    // model-a is not passed as in-data below — exercises exactly the D5 tail.
+    const rows = buildPriceRows([], DEFAULTS, decoded.overrides);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.model).toBe("model-a");
+    expect(rows[0]!.inData).toBe(false);
+  });
+
+  it("an imported row equal to the shipped defaults records no override and is not listed", () => {
+    const json = encodePriceJson(buildPriceRows([modelTotal("model-a", 10)], DEFAULTS, new Map()));
+    const decoded = decodePriceJson(json, DEFAULTS);
+    expect(decoded.kind).toBe("ok");
+    if (decoded.kind !== "ok") return;
+    const rows = buildPriceRows([], DEFAULTS, decoded.overrides);
+    expect(rows).toEqual([]);
   });
 });
 
@@ -207,15 +306,32 @@ describe("setOverride", () => {
 
 describe("encodePriceJson / decodePriceJson", () => {
   it("emits USD per Mtok, not the internal integer", () => {
-    const rows = buildPriceRows([modelTotal("model-a", 10)], DEFAULTS, new Map());
+    const rows = buildPriceRows(
+      [modelTotal("model-a", 10)],
+      DEFAULTS,
+      overridesOf([["model-a", [["input", 9_000_000]]]]),
+    );
     const json = JSON.parse(encodePriceJson(rows)) as { prices: Record<string, { input: number }> };
-    expect(json.prices["model-a"]!.input).toBe(5); // 5_000_000 micro -> 5 USD/Mtok
+    expect(json.prices["model-a"]!.input).toBe(9); // 9_000_000 micro -> 9 USD/Mtok
+  });
+
+  it("encodePriceJson emits exactly the four editable fields at version 3", () => {
+    const rows = buildPriceRows(
+      [modelTotal("model-a", 10)],
+      DEFAULTS,
+      overridesOf([["model-a", [["input", 9_000_000]]]]),
+    );
+    const parsed = JSON.parse(encodePriceJson(rows)) as {
+      version: number;
+      prices: Record<string, Record<string, unknown>>;
+    };
+    expect(parsed.version).toBe(3);
+    expect(Object.keys(parsed.prices["model-a"]!).sort()).toEqual(
+      ["cacheRead", "cacheWrite1h", "input", "output"].sort(),
+    );
   });
 
   it("round-trips through decodePriceJson", () => {
-    // Only model-a's own row, encoded alone: buildPriceRows would also add
-    // model-b as a default-only "other model" row (DEFAULTS has two
-    // entries), which is irrelevant to this assertion.
     const overrides = overridesOf([["model-a", [["input", 9_000_000]]]]);
     const rows = buildPriceRows([modelTotal("model-a", 10)], DEFAULTS, overrides).filter(
       (r) => r.model === "model-a",
@@ -229,6 +345,29 @@ describe("encodePriceJson / decodePriceJson", () => {
     }
   });
 
+  it("encode -> decode preserves every editable override", () => {
+    const overrides = overridesOf([
+      [
+        "model-a",
+        [
+          ["input", 9_000_000],
+          ["output", 11_000_000],
+          ["cacheWrite1h", 13_000_000],
+          ["cacheRead", 1_000_000],
+        ],
+      ],
+    ]);
+    const rows = buildPriceRows([modelTotal("model-a", 10)], DEFAULTS, overrides);
+    const decoded = decodePriceJson(encodePriceJson(rows), DEFAULTS);
+    expect(decoded.kind).toBe("ok");
+    if (decoded.kind !== "ok") return;
+    const row = decoded.overrides.get("model-a")!;
+    expect(row.get("input")).toBe(9_000_000);
+    expect(row.get("output")).toBe(11_000_000);
+    expect(row.get("cacheWrite1h")).toBe(13_000_000);
+    expect(row.get("cacheRead")).toBe(1_000_000);
+  });
+
   it("replaces rather than merges", () => {
     const before = overridesOf([["model-b", [["input", 1_000_000]]]]);
     const rows = buildPriceRows([modelTotal("model-a", 10)], DEFAULTS, new Map());
@@ -236,8 +375,6 @@ describe("encodePriceJson / decodePriceJson", () => {
     const decoded = decodePriceJson(json, DEFAULTS);
     expect(decoded.kind).toBe("ok");
     if (decoded.kind === "ok") {
-      // model-b was never in the imported file: an importer starting from
-      // `before` and REPLACING with decoded.overrides must lose it.
       expect(decoded.overrides.has("model-b")).toBe(false);
       void before;
     }
@@ -260,38 +397,105 @@ describe("encodePriceJson / decodePriceJson", () => {
     });
     const badValue = JSON.stringify({
       format: "claude3pcost.prices",
-      version: 1,
+      version: 3,
       currency: "USD",
       unit: "USD per 1M tokens",
       prices: {
-        "model-a": { input: -1, output: 25, cacheWrite5m: 6.25, cacheWrite1h: 10, cacheRead: 0.5 },
+        "model-a": { input: -1, output: 25, cacheWrite1h: 10, cacheRead: 0.5 },
       },
     });
     expect(decodePriceJson(badValue, DEFAULTS)).toEqual({ kind: "invalid", reason: "value" });
   });
 
+  it("a document with a malformed cacheWrite5m value imports cleanly", () => {
+    // cacheWrite5m is outside EDITABLE_PRICE_FIELDS: never read, so its
+    // malformed value can never trip reason: "value", and the row's other
+    // prices survive.
+    const raw = JSON.stringify({
+      format: "claude3pcost.prices",
+      version: 1,
+      currency: "USD",
+      unit: "USD per 1M tokens",
+      prices: {
+        "model-a": {
+          input: 9,
+          output: 25,
+          cacheWrite5m: "not a number",
+          cacheWrite1h: 10,
+          cacheRead: 0.5,
+        },
+      },
+    });
+    const decoded = decodePriceJson(raw, DEFAULTS);
+    expect(decoded.kind).toBe("ok");
+    if (decoded.kind === "ok") {
+      expect(decoded.overrides.get("model-a")?.get("input")).toBe(9_000_000);
+      expect(decoded.overrides.get("model-a")?.has("cacheWrite5m")).toBe(false);
+    }
+  });
+
+  it("a v1 document's 1h cache price becomes the cache-write override, and 5m/webSearch are ignored", () => {
+    const raw = JSON.stringify({
+      format: "claude3pcost.prices",
+      version: 1,
+      currency: "USD",
+      unit: "USD per 1M tokens",
+      prices: {
+        "model-a": { input: 5, output: 25, cacheWrite5m: 999, cacheWrite1h: 77, cacheRead: 0.5 },
+      },
+    });
+    const decoded = decodePriceJson(raw, DEFAULTS);
+    expect(decoded.kind).toBe("ok");
+    if (decoded.kind === "ok") {
+      expect(decoded.overrides.get("model-a")?.get("cacheWrite1h")).toBe(77_000_000);
+      expect(decoded.overrides.get("model-a")?.has("cacheWrite5m")).toBe(false);
+    }
+  });
+
+  it("an explicitly null cacheWrite1h records an unknown override", () => {
+    const json = JSON.stringify({
+      format: "claude3pcost.prices",
+      version: 3,
+      currency: "USD",
+      unit: "USD per 1M tokens",
+      prices: { "model-a": { input: 5, output: 25, cacheWrite1h: null, cacheRead: 0.5 } },
+    });
+    const decoded = decodePriceJson(json, DEFAULTS);
+    expect(decoded.kind).toBe("ok");
+    if (decoded.kind === "ok") {
+      expect(decoded.overrides.get("model-a")?.has("cacheWrite1h")).toBe(true);
+      expect(decoded.overrides.get("model-a")?.get("cacheWrite1h")).toBeNull();
+    }
+  });
+
+  it("an absent cacheWrite1h records no override", () => {
+    const json = JSON.stringify({
+      format: "claude3pcost.prices",
+      version: 3,
+      currency: "USD",
+      unit: "USD per 1M tokens",
+      prices: { "model-a": { input: 9, output: 25, cacheRead: 0.5 } },
+    });
+    const decoded = decodePriceJson(json, DEFAULTS);
+    expect(decoded.kind).toBe("ok");
+    if (decoded.kind === "ok") {
+      expect(decoded.overrides.get("model-a")?.has("cacheWrite1h")).toBe(false);
+      // input still recorded — not dropping the whole row for a half-absent object.
+      expect(decoded.overrides.get("model-a")?.get("input")).toBe(9_000_000);
+    }
+  });
+
   it("ignores __proto__, constructor and prototype keys and does not pollute the prototype", () => {
-    // Written as a RAW JSON string, deliberately. Building this document
-    // with an object literal and `JSON.stringify` does NOT work: in a
-    // literal, `__proto__: {...}` sets the prototype instead of creating an
-    // own property, so `JSON.stringify` emits `{}` and the resulting
-    // document contains no dangerous key at all — a test that cannot fail.
-    // `JSON.parse`, by contrast, DOES create `__proto__` as a real own
-    // property, which is exactly the case this function must survive.
-    const priceBody =
-      '{ "input": 1, "output": 1, "cacheWrite5m": 1, "cacheWrite1h": 1, "cacheRead": 1 }';
+    const priceBody = '{ "input": 1, "output": 1, "cacheWrite1h": 1, "cacheRead": 1 }';
     const malicious =
-      '{"format":"claude3pcost.prices","version":1,"currency":"USD",' +
+      '{"format":"claude3pcost.prices","version":3,"currency":"USD",' +
       '"unit":"USD per 1M tokens","prices":{' +
       `"__proto__": ${priceBody},` +
       `"constructor": ${priceBody},` +
       `"prototype": ${priceBody},` +
-      '"model-a": { "input": 9, "output": 25, "cacheWrite5m": 6.25, "cacheWrite1h": 10, "cacheRead": 0.5 }' +
+      '"model-a": { "input": 9, "output": 25, "cacheWrite1h": 10, "cacheRead": 0.5 }' +
       "}}";
 
-    // Precondition: the document really does carry the dangerous keys as
-    // own properties once parsed — without this the assertions below would
-    // be vacuous.
     const reparsed = JSON.parse(malicious) as { prices: Record<string, unknown> };
     expect(Object.prototype.hasOwnProperty.call(reparsed.prices, "__proto__")).toBe(true);
     expect(Object.keys(reparsed.prices)).toContain("constructor");
@@ -302,89 +506,10 @@ describe("encodePriceJson / decodePriceJson", () => {
       expect(decoded.overrides.has("__proto__")).toBe(false);
       expect(decoded.overrides.has("constructor")).toBe(false);
       expect(decoded.overrides.has("prototype")).toBe(false);
-      // Only "model-a" was counted and kept.
       expect(decoded.models).toBe(1);
       expect(decoded.overrides.get("model-a")?.get("input")).toBe(9_000_000);
     }
-    // Nothing leaked onto Object.prototype via any route.
     expect(Object.prototype.hasOwnProperty.call({}, "input")).toBe(false);
     expect(({} as Record<string, unknown>)["input"]).toBeUndefined();
-  });
-
-  it("imports a v1 document with no webSearch field and applies the shipped default", () => {
-    // Written as a raw JSON string, deliberately (LEARNINGS: the
-    // JSON.stringify/__proto__ lesson generalises — a document built from an
-    // object literal may not contain what the test thinks it does. Here the
-    // risk is the OPPOSITE direction: a `webSearch: undefined` field in an
-    // object literal is dropped by `JSON.stringify` anyway, so this could
-    // look like it tests the absent-field path while actually testing
-    // nothing new. A raw string makes the precondition explicit and checked.)
-    const raw =
-      '{"format":"claude3pcost.prices","version":1,"currency":"USD",' +
-      '"unit":"USD per 1M tokens","prices":{' +
-      '"model-a": { "input": 9, "output": 25, "cacheWrite5m": 6.25, "cacheWrite1h": 10, "cacheRead": 0.5 }' +
-      "}}";
-
-    // Precondition: the field is genuinely absent, not merely falsy.
-    const reparsed = JSON.parse(raw) as { prices: Record<string, Record<string, unknown>> };
-    expect(Object.hasOwn(reparsed.prices["model-a"]!, "webSearch")).toBe(false);
-
-    const decoded = decodePriceJson(raw, DEFAULTS);
-    expect(decoded.kind).toBe("ok");
-    if (decoded.kind === "ok") {
-      const overrides = decoded.overrides.get("model-a");
-      // input WAS overridden (9 != default 5): a per-model override entry
-      // exists, but it must not carry a webSearch key — the shipped default
-      // applies, which is the resolution layer's job, not an override.
-      expect(overrides?.has("input")).toBe(true);
-      expect(overrides?.has("webSearch")).toBe(false);
-    }
-  });
-
-  it("distinguishes an absent webSearch field from an explicit null", () => {
-    const withNull = JSON.stringify({
-      format: "claude3pcost.prices",
-      version: 2,
-      currency: "USD",
-      unit: "USD per 1M tokens",
-      prices: {
-        "model-a": {
-          input: 5,
-          output: 25,
-          cacheWrite5m: 6.25,
-          cacheWrite1h: 10,
-          cacheRead: 0.5,
-          webSearch: null,
-        },
-      },
-    });
-    const decoded = decodePriceJson(withNull, DEFAULTS);
-    expect(decoded.kind).toBe("ok");
-    if (decoded.kind === "ok") {
-      // An explicit null is an override recording "unknown" — never the
-      // shipped default, and never simply absent from the override map.
-      expect(decoded.overrides.get("model-a")?.has("webSearch")).toBe(true);
-      expect(decoded.overrides.get("model-a")?.get("webSearch")).toBeNull();
-    }
-  });
-
-  it("round-trips a v2 document through encode and decode", () => {
-    const overrides = overridesOf([["model-a", [["webSearch", 20_000]]]]);
-    const rows = buildPriceRows([modelTotal("model-a", 10)], DEFAULTS, overrides).filter(
-      (r) => r.model === "model-a",
-    );
-    const json = encodePriceJson(rows);
-    const parsed = JSON.parse(json) as {
-      version: number;
-      prices: Record<string, { webSearch: number }>;
-    };
-    expect(parsed.version).toBe(2);
-    expect(parsed.prices["model-a"]!.webSearch).toBe(0.02); // 20_000 micro -> $0.02/request
-
-    const decoded = decodePriceJson(json, DEFAULTS);
-    expect(decoded.kind).toBe("ok");
-    if (decoded.kind === "ok") {
-      expect(decoded.overrides.get("model-a")?.get("webSearch")).toBe(20_000);
-    }
   });
 });

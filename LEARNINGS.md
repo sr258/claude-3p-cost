@@ -9,6 +9,21 @@ Newest entry first.
 
 ---
 
+- **Whether a label is safe to show depends on the code that fills it, not the
+  code that displays it.** `RootCandidate.label` is a harmless pattern for
+  folders found automatically, but the full path for ones added by hand. Check
+  every place that writes such a field, and test with `origin: "manual"`: an
+  `"auto"` fixture agrees with the bug.
+- **When a change alters what makes a value `null`, reread the text shown for
+  that `null`.** Types and tests stay green while the sentence becomes false.
+- **A button in the app bar can be pressed on every page, including the one it
+  opens.** Never treat "already there" as impossible; test pressing it twice,
+  especially if it stores where to return to.
+- **Removing an input field also removes the user's only way to fill a missing
+  value behind it.** Check what happens when that value is `null`: sessions using
+  web search on a model without a shipped price would have stayed excluded from
+  the own-prices total for good, because `recompute.ts` excludes on any missing
+  price that was used.
 - **A click test under a CSS overlay does not prove that hover text works.**
   Playwright refuses a click on a covered sibling cell but silently accepts one
   on a covered descendant of the overlay's own button, so the test stays green

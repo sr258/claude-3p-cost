@@ -12,8 +12,10 @@
  * would leave the shipped copy untested and free to drift from NFR-7.
  *
  * S16c (plan §3.1, CLAUDE.md rule 9): `page` is now a LOCATION, not a tab
- * strip over one report — start, a project (with its key), a session (with
- * its id and the project it was opened from), or the price page. There is no
+ * strip over one report — start, a project (with its key) or a session (with
+ * its id and the project it was opened from), plus S16d's settings page,
+ * which carries the location it was opened from. The standalone price page
+ * is gone (S16d): prices are a section of settings. There is no
  * grouping, expansion or per-row scope state at all: the page IS the scope.
  * `reportTab` is the one tab signal left (list vs models), reset by
  * `openStart`/`openProject` including the back links. The period, the sort
@@ -36,7 +38,7 @@ import type { Report } from "../model/report-types.js";
 import { buildReport, type SessionSortField, type SortDirection } from "../model/report.js";
 import type { ResolvedSession } from "../model/project-types.js";
 import type { Granularity } from "../model/trend.js";
-import { DEFAULT_PRICES } from "../model/default-prices.js";
+import { DEFAULT_PRICE_FALLBACK, DEFAULT_PRICES } from "../model/default-prices.js";
 import {
   buildPriceRows,
   decodePriceJson,
@@ -60,6 +62,7 @@ import { createFileSystem, type FileSystem } from "../services/filesystem.js";
 import { pickRootFolders, removeRoot } from "../services/folder-picker.js";
 import { loadStoredLocale, storeLocale } from "../services/locale-store.js";
 import { loadPriceOverrides, storePriceOverrides } from "../services/price-store.js";
+import { loadOwnPricesEnabled, storeOwnPricesEnabled } from "../services/own-prices-store.js";
 import {
   loadJson,
   saveJson,
@@ -108,6 +111,19 @@ export const manualRoots = signal<readonly string[]>(loadManualRoots());
 export const pickMessage = signal<"none" | "no-session-data" | "failed">("none");
 /** Epoch ms of the last SUCCESSFUL scan. Null before the first one. */
 export const lastScanAt = signal<number | null>(null);
+/** S16d D18: the scan's uncapped problem count — see ScanResult.problemCount. */
+export const problemCount = signal<number>(0);
+
+/**
+ * S16d §3.4 (D17): a RANGE-INDEPENDENT view of the whole scan. The settings
+ * page and the price export read this and never `report`. Written once per
+ * successful scan, never per keystroke and never from a `computed` — one
+ * extra pure pass over data already in memory, no I/O and no re-parse, so
+ * NFR-2 is unaffected. Deliberately NOT written from `onPartial`: a partial
+ * scan would pay the cost repeatedly for a table the user is very unlikely
+ * to be looking at mid-scan. `null` before the first scan completes.
+ */
+export const fullReport = signal<Report | null>(null);
 
 /**
  * US-5.1's date range filter (S13 plan §4.1, §4.7). Module scope, deliberately
@@ -219,6 +235,11 @@ export async function runScan(): Promise<void> {
     });
     scanInput = { sessions: result.sessions, problems: result.problems };
     report.value = result.report;
+    problemCount.value = result.problemCount;
+    fullReport.value = buildReport(result.sessions, result.problems, {
+      zone: localZoneOffset,
+      range: ALL_TIME,
+    });
     scanState.value = "done";
     lastScanAt.value = Date.now();
   } catch {
@@ -288,20 +309,30 @@ export function setTrendGranularity(next: Granularity): void {
 }
 
 /**
- * S16c §3.1: `page` is a LOCATION, not a tab strip over one report — start, a
- * project (with its key), a session (with its id and the project it was
- * opened from), or the price page (until S16d). There is no grouping,
- * expansion or per-row scope state at all: the page IS the scope.
+ * S16c §3.1 (S16d §4.3): `page` is a LOCATION, not a tab strip over one
+ * report — start, a project (with its key), or a session (with its id and
+ * the project it was opened from). There is no grouping, expansion or
+ * per-row scope state at all: the page IS the scope. `{kind: "prices"}` is
+ * gone (S16d) — settings is now reached from EVERY page (D9) and carries
+ * the `ReportLocation` it was opened from, so `closeSettings` can return to
+ * it directly.
  */
-export type Page =
+export type ReportLocation =
   | { readonly kind: "start" }
   | { readonly kind: "project"; readonly projectKey: string }
-  | { readonly kind: "session"; readonly sessionId: string; readonly projectKey: string }
-  | { readonly kind: "prices" };
+  | { readonly kind: "session"; readonly sessionId: string; readonly projectKey: string };
+
+export type Page = ReportLocation | { readonly kind: "settings"; readonly from: ReportLocation };
 
 export const page = signal<Page>({ kind: "start" });
 
-/** Stable string identity of a location, for the focus effect and for tests. */
+/**
+ * Stable string identity of a location, for the focus effect and for tests.
+ * D15: `pageKey` for settings is the flat string `"settings"` — `from` is
+ * deliberately NOT part of it, because settings -> settings is unreachable
+ * (there is no way to open settings again from settings), so no two
+ * distinct settings states could ever collide under one key.
+ */
 export function pageKey(p: Page): string {
   switch (p.kind) {
     case "start":
@@ -310,8 +341,8 @@ export function pageKey(p: Page): string {
       return `project:${p.projectKey}`;
     case "session":
       return `session:${p.sessionId}:${p.projectKey}`;
-    case "prices":
-      return "prices";
+    case "settings":
+      return "settings";
   }
 }
 
@@ -343,8 +374,32 @@ export function openSession(sessionId: string, projectKey: string): void {
   page.value = { kind: "session", sessionId, projectKey };
 }
 
-export function openPrices(): void {
-  page.value = { kind: "prices" };
+/**
+ * S16d D9: reachable from EVERY page. The app bar — and with it the settings
+ * button — renders on the settings page too, so "already in settings" IS
+ * reachable, contrary to D15's assumption; pressing the button there is a
+ * NO-OP that preserves the captured `from`, never a re-capture. Rewriting
+ * `from` to `{kind: "start"}` (or to the settings page itself) would silently
+ * change where "‹ Zurück" lands, losing the project or session the user came
+ * from.
+ */
+export function openSettings(): void {
+  const current = page.value;
+  if (current.kind === "settings") {
+    return;
+  }
+  page.value = { kind: "settings", from: current };
+}
+
+/**
+ * D9: restores `from` DIRECTLY, bypassing `openProject`/`openSession`/
+ * `openStart` — so `reportTab` (and every other per-page UI signal) survives
+ * a settings visit. Visiting settings is not a project/session navigation.
+ */
+export function closeSettings(): void {
+  if (page.value.kind === "settings") {
+    page.value = page.value.from;
+  }
 }
 
 /**
@@ -359,16 +414,42 @@ export function openPrices(): void {
 export const priceOverrides = signal<PriceOverrides>(loadPriceOverrides());
 
 export const priceTable = computed<PriceTable>(() =>
-  resolvePriceTable(DEFAULT_PRICES, priceOverrides.value),
+  resolvePriceTable(DEFAULT_PRICES, DEFAULT_PRICE_FALLBACK, priceOverrides.value),
 );
 
 /**
- * S16 Q1: the dual display is on when the user has actually entered at least
- * one own rate — not merely because S15 ships 16 complete default rows. This
- * is what makes US-4.1's "no price table configured" branch real: the
- * first-run screen (no overrides at all) stays at five columns.
+ * S16d D7. A stored value always wins. With none, the switch is derived from
+ * the presence of an editable override — and that derived `true` is WRITTEN
+ * BACK at once, so the migration happens exactly once. Without the
+ * write-back the rule would be re-derived at every start, and a migrated
+ * user who resets all their prices would find the switch off after the next
+ * restart. `false` is not written back: there is nothing to remember, and a
+ * fresh install should not touch storage on a read path.
  */
-export const ownPricesConfigured = computed<boolean>(() => priceOverrides.value.size > 0);
+function initialOwnPricesEnabled(overrides: PriceOverrides): boolean {
+  const stored = loadOwnPricesEnabled();
+  if (stored !== null) {
+    return stored;
+  }
+  const derived = overrides.size > 0;
+  if (derived) {
+    storeOwnPricesEnabled(true);
+  }
+  return derived;
+}
+
+/**
+ * S16d §3.3: replaces `ownPricesConfigured`. The dual display, and the price
+ * table's visibility (D8), are gated on this EXPLICIT switch rather than on
+ * "an override exists" — a user who entered prices and then switched them
+ * off keeps the data (US-4.2) but sees only the logged cost.
+ */
+export const ownPricesEnabled = signal<boolean>(initialOwnPricesEnabled(priceOverrides.value));
+
+export function setOwnPricesEnabled(next: boolean): void {
+  ownPricesEnabled.value = next;
+  storeOwnPricesEnabled(next);
+}
 
 /**
  * S16 §4.4: a SIBLING signal to `report`, never a field on it — `buildReport`
@@ -376,14 +457,19 @@ export const ownPricesConfigured = computed<boolean>(() => priceOverrides.value.
  * editor recomputes only this, never rebuilds the report.
  */
 export const recomputation = computed<ReportRecomputation | null>(() =>
-  report.value === null || !ownPricesConfigured.value
+  report.value === null || !ownPricesEnabled.value
     ? null
     : recomputeReport(report.value, priceTable.value),
 );
 
-/** US-4.1's "the app shows the costBasis and provider values found in the data" (Q5). */
+/**
+ * US-4.1's "the app shows the costBasis and provider values found in the
+ * data" (Q5). S16d D17: reads `fullReport`, never the range-filtered
+ * `report` — costBasis is a property of the whole scan, not of the active
+ * period.
+ */
 export const costBasis = computed<CostBasisSummary | null>(() =>
-  report.value === null ? null : summarizeCostBasis(report.value.sessions),
+  fullReport.value === null ? null : summarizeCostBasis(fullReport.value.sessions),
 );
 
 function commitOverrides(next: PriceOverrides): void {
@@ -421,13 +507,12 @@ export function importPrices(text: string): PriceDecode {
 }
 
 /**
- * Builds the export document from the CURRENT report's models (cost order)
- * plus every default-only model, exactly what `<PriceTableEditor>` renders
- * — so what a user exports is what they see, collapsed "other models"
- * section included.
+ * Builds the export document from `fullReport`'s models (cost order), never
+ * `report`'s (S16d D17) — otherwise a bounded period would silently omit
+ * rows for a model the period happens to exclude.
  */
 export function exportPrices(): Promise<ExportOutcome> {
-  const models = report.value?.models.models ?? [];
+  const models = fullReport.value?.models.models ?? [];
   const rows = buildPriceRows(models, DEFAULT_PRICES, priceOverrides.value);
   const contents = encodePriceJson(rows);
   return saveJson("claude3pcost-prices.json", contents);

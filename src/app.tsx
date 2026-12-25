@@ -29,25 +29,21 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 import { t, tCompareText, tNumber } from "./i18n/index.js";
-import { AppNav, type NavSection } from "./components/app-nav.js";
+import { AppBar } from "./components/app-bar.js";
 import { ContextBar } from "./components/context-bar.js";
-import { LanguageSwitcher } from "./components/language-switcher.js";
 import { EmptyState } from "./components/empty-state.js";
 import { GapIndicators } from "./components/gap-indicators.js";
 import { groupLabelText } from "./components/group-label.js";
 import { HeadlineTotal } from "./components/headline-total.js";
 import { ModelPanel, type ModelScope } from "./components/model-panel.js";
 import { OverviewTable } from "./components/overview-table.js";
-import { PriceTableEditor } from "./components/price-table-editor.js";
 import { rangeLabel } from "./components/range-label.js";
 import { ReportTabs, panelId } from "./components/report-tabs.js";
 import { SessionDetail } from "./components/session-detail.js";
 import { SessionTable } from "./components/session-table.js";
-import { StatusBar } from "./components/status-bar.js";
+import { SettingsPage } from "./components/settings-page.js";
 import { TrendSection, type TrendScope } from "./components/trend-section.js";
 import { dayStringsOf, isAllTime } from "./model/date-range.js";
-import { DEFAULT_PRICES, DEFAULT_PRICES_AS_OF } from "./model/default-prices.js";
-import { buildPriceRows } from "./model/price-table.js";
 import { projectKey } from "./model/project-assignment.js";
 import { compareSessionRows, findGroup, findSession } from "./model/report.js";
 import type { GroupRow } from "./model/report-types.js";
@@ -55,33 +51,27 @@ import { buildTrend } from "./model/trend.js";
 import { localZoneOffset } from "./services/zone.js";
 import {
   activeRange,
-  costBasis,
+  closeSettings,
   customFromDay,
   customToDay,
-  exportPrices,
-  importPrices,
-  importPricesFromFile,
+  lastScanAt,
   openProject,
-  openPrices,
   openSession,
+  openSettings,
   openStart,
-  ownPricesConfigured,
+  ownPricesEnabled,
   page,
   pageKey,
-  priceOverrides,
   rangeInvalid,
   rangePreset,
   recomputation,
   report,
   reportTab,
-  resetAllPrices,
-  resetPriceRow,
   runScan,
   scanState,
   sessionSortDirection,
   sessionSortField,
   setCustomDays,
-  setPrice,
   setRangePreset,
   setReportTab,
   setSessionSort,
@@ -189,9 +179,11 @@ export function App() {
     );
   }
 
-  function notReadyPage(): ComponentChildren {
+  /** S16d D10: a project/session page whose rescan finds nothing gets its back link above EmptyState. */
+  function notReadyPage(back: ComponentChildren | null = null): ComponentChildren {
     return (
       <>
+        {back}
         {scanIndicator}
         <EmptyState />
       </>
@@ -237,10 +229,10 @@ export function App() {
     const headlineSessionCount = currentReport.sessions.length;
     const headlinePeriodLabel = rangeLabel(currentReport.range);
     const headlineRecomputation = recomputation.value?.total ?? null;
-    const headlineOwnCostMicroUsd = ownPricesConfigured.value
+    const headlineOwnCostMicroUsd = ownPricesEnabled.value
       ? (headlineRecomputation?.costMicroUsd ?? null)
       : null;
-    const headlineOwnExcludedSessions = ownPricesConfigured.value
+    const headlineOwnExcludedSessions = ownPricesEnabled.value
       ? (headlineRecomputation?.excluded.sessions ?? 0)
       : 0;
     const trendSeries = buildTrend(
@@ -287,7 +279,7 @@ export function App() {
               groups={currentReport.projectGroups}
               totals={currentReport.totals}
               onOpen={openProject}
-              ownPricesConfigured={ownPricesConfigured.value}
+              ownPricesConfigured={ownPricesEnabled.value}
               groupRecomputations={recomputation.value?.byGroupKey ?? null}
               totalRecomputation={recomputation.value?.total ?? null}
               totalSessions={currentReport.sessions.length}
@@ -312,7 +304,6 @@ export function App() {
         <RecomputeNote
           recomputation={recomputation.value?.total ?? null}
           totalSessions={currentReport.sessions.length}
-          costBasis={costBasis.value}
         />
         <TrendSection
           series={trendSeries}
@@ -328,10 +319,10 @@ export function App() {
     const back = backLink(t("nav.backToProjects"), openStart);
 
     if (currentReport === null) {
-      return notReadyPage();
+      return notReadyPage(back);
     }
     if (currentReport.projectGroups.length === 0 && !emptyPeriod) {
-      return notReadyPage();
+      return notReadyPage(back);
     }
 
     const group: GroupRow | null = findGroup(currentReport.projectGroups, projectKeyValue);
@@ -354,10 +345,10 @@ export function App() {
       }),
     );
     const groupRecompute = recomputation.value?.byGroupKey.get(group.key) ?? null;
-    const headlineOwnCostMicroUsd = ownPricesConfigured.value
+    const headlineOwnCostMicroUsd = ownPricesEnabled.value
       ? (groupRecompute?.costMicroUsd ?? null)
       : null;
-    const headlineOwnExcludedSessions = ownPricesConfigured.value
+    const headlineOwnExcludedSessions = ownPricesEnabled.value
       ? (groupRecompute?.excluded.sessions ?? 0)
       : 0;
     const idPrefix = "project";
@@ -433,11 +424,16 @@ export function App() {
   }
 
   function sessionPage(sessionId: string, carriedProjectKey: string): ComponentChildren {
+    // S16d D10: no report at all yet — build a fallback back link from the
+    // carried project key alone, since no group lookup is possible.
+    const fallbackBack = backLink(t("nav.backToProject", { name: t("project.heading") }), () =>
+      openProject(carriedProjectKey),
+    );
     if (currentReport === null) {
-      return notReadyPage();
+      return notReadyPage(fallbackBack);
     }
     if (currentReport.projectGroups.length === 0 && !emptyPeriod) {
-      return notReadyPage();
+      return notReadyPage(fallbackBack);
     }
 
     const lookup = findSession(currentReport.sessions, sessionId);
@@ -479,7 +475,7 @@ export function App() {
     // reusing the group-level "partially excluded" warning glyph, which
     // assumes a real figure for the sessions that DID compute.
     const headlineOwnCostMicroUsd =
-      ownPricesConfigured.value && sessionRecompute !== null && !sessionRecompute.sessionExcluded
+      ownPricesEnabled.value && sessionRecompute !== null && !sessionRecompute.sessionExcluded
         ? sessionRecompute.costMicroUsd
         : null;
     const headingText = session.title === "" ? session.sessionId : session.title;
@@ -537,53 +533,27 @@ export function App() {
     );
   }
 
-  const section: NavSection = currentPage.kind === "prices" ? "prices" : "report";
-
-  function onNavigate(next: NavSection): void {
-    if (next === "prices") {
-      openPrices();
-    } else {
-      openStart();
-    }
-  }
-
   return (
     <main class="app-shell" data-testid="app-shell">
-      <header class="app-bar">
-        <h1 class="app-bar__title">{t("app.title")}</h1>
-        <LanguageSwitcher />
-        <span class="app-bar__version">{t("app.version", { version: __APP_VERSION__ })}</span>
-      </header>
-
-      <AppNav section={section} onNavigate={onNavigate} />
+      <AppBar
+        scanning={scanState.value === "scanning"}
+        lastScanAt={lastScanAt.value}
+        onOpenSettings={openSettings}
+      />
 
       <div class="page">
         {currentPage.kind === "start" && startPage()}
         {currentPage.kind === "project" && projectPage(currentPage.projectKey)}
         {currentPage.kind === "session" &&
           sessionPage(currentPage.sessionId, currentPage.projectKey)}
-        {currentPage.kind === "prices" && (
+        {currentPage.kind === "settings" && (
           <>
-            {heading(t("prices.heading"))}
-            <PriceTableEditor
-              rows={buildPriceRows(
-                currentReport?.models.models ?? [],
-                DEFAULT_PRICES,
-                priceOverrides.value,
-              )}
-              asOfDate={DEFAULT_PRICES_AS_OF}
-              onSetPrice={setPrice}
-              onResetRow={resetPriceRow}
-              onResetAll={resetAllPrices}
-              onExport={exportPrices}
-              onImportFile={importPricesFromFile}
-              onApplyImport={importPrices}
-            />
+            {backLink(t("settings.back"), closeSettings)}
+            {heading(t("settings.heading"))}
+            <SettingsPage />
           </>
         )}
       </div>
-
-      <StatusBar />
     </main>
   );
 }
