@@ -10,8 +10,8 @@
  * in an e2e test means the CI machine's zone).
  */
 import { expect, test } from "@playwright/test";
-import { gotoApp } from "./support/app.js";
-import { overviewTree } from "./fixtures/trees.js";
+import { choosePeriodPreset, fillCustomPeriod, gotoApp, openPeriodMenu } from "./support/app.js";
+import { AURORA_SPACE_ID, drilldownTree, overviewTree } from "./fixtures/trees.js";
 
 const NEBULA_KEY = "space-nebula";
 
@@ -39,49 +39,67 @@ test("start to project to session and back twice returns to the start page", asy
 // `localZoneOffset`/a relative preset in an e2e test means the CI machine's
 // clock, not the fixture).
 async function applyJanuaryCustomRange(page: import("@playwright/test").Page): Promise<void> {
-  await page.locator('[data-testid="range-preset"][data-preset="custom"]').click();
-  await page.getByTestId("range-from").fill("2026-01-01");
-  await page.getByTestId("range-to").fill("2026-01-31");
-  await page.getByTestId("range-to").press("Tab");
+  await choosePeriodPreset(page, "custom");
+  await fillCustomPeriod(page, "2026-01-01", "2026-01-31");
 }
 
 test("the active period survives every step of that round trip", async ({ page }) => {
   await gotoApp(page, { tree: overviewTree, locale: "en" });
 
   await applyJanuaryCustomRange(page);
-  await expect(page.locator('[data-testid="range-preset"][data-preset="custom"]')).toHaveAttribute(
+  await expect(page.locator('[data-testid="period-option"][data-preset="custom"]')).toHaveAttribute(
     "aria-checked",
     "true",
   );
 
   const nebulaRow = page.locator(`[data-testid="group-row"][data-group-key="${NEBULA_KEY}"]`);
   await nebulaRow.getByTestId("group-open").click();
-  await expect(page.locator('[data-testid="range-preset"][data-preset="custom"]')).toHaveAttribute(
+  await openPeriodMenu(page);
+  await expect(page.locator('[data-testid="period-option"][data-preset="custom"]')).toHaveAttribute(
     "aria-checked",
     "true",
   );
+  await page.getByTestId("period-button").click();
 
   await page.getByTestId("back-link").click();
-  await expect(page.locator('[data-testid="range-preset"][data-preset="custom"]')).toHaveAttribute(
+  await openPeriodMenu(page);
+  await expect(page.locator('[data-testid="period-option"][data-preset="custom"]')).toHaveAttribute(
     "aria-checked",
     "true",
   );
+  await page.getByTestId("period-button").click();
 });
 
-test("the session sort order survives a trip to a session page and back", async ({ page }) => {
-  await gotoApp(page, { tree: overviewTree, locale: "en" });
+// US-2.2 withdrew the five-field/two-direction sort in favour of the two
+// orders of `SessionOrder` ("cost" / "recent"), toggled by one button
+// (`session-order`) rather than per-column `aria-sort` headers — see
+// `e2e/lists.spec.ts` for the order toggle's own coverage. This test's
+// property is still "the chosen order survives a trip to a session page and
+// back", just through the surviving mechanism.
+test("the session order survives a trip to a session page and back", async ({ page }) => {
+  await gotoApp(page, { tree: drilldownTree, locale: "en" });
 
-  const nebulaRow = page.locator(`[data-testid="group-row"][data-group-key="${NEBULA_KEY}"]`);
-  await nebulaRow.getByTestId("group-open").click();
+  const auroraRow = page.locator(`[data-testid="group-row"][data-group-key="${AURORA_SPACE_ID}"]`);
+  await auroraRow.getByTestId("group-open").click();
 
-  await page.getByTestId("sort-title").first().click();
-  const titleHeader = page.getByTestId("sort-title").first().locator("xpath=ancestor::th[1]");
-  await expect(titleHeader).toHaveAttribute("aria-sort", "ascending");
+  // Aurora's "recent" order (by lastActivityAt, falling back to the audit
+  // timestamp for the manifest with none): cccc3333 > dddd4444 > bbbb2222 >
+  // aaaa1111 — a different permutation from the default cost-desc order.
+  const recentOrder = ["cccc3333", "dddd4444", "bbbb2222", "aaaa1111"];
+
+  async function sessionRowIds(): Promise<(string | null)[]> {
+    return page
+      .getByTestId("session-row")
+      .evaluateAll((rows) => rows.map((r) => r.getAttribute("data-session-id")));
+  }
+
+  await page.getByTestId("session-order").click();
+  await expect.poll(sessionRowIds).toEqual(recentOrder);
 
   await page.getByTestId("session-open").first().click();
   await page.getByTestId("back-link").click();
 
-  await expect(titleHeader).toHaveAttribute("aria-sort", "ascending");
+  await expect.poll(sessionRowIds).toEqual(recentOrder);
 });
 
 test("focus lands on the new page's heading at each step", async ({ page }) => {
@@ -148,7 +166,8 @@ test("a language switch keeps the open project page, the selected tab and the pe
 
   await expect(page.getByTestId("model-panel")).toHaveAttribute("data-scope", "group");
   await expect(page.getByTestId("tab-models")).toHaveAttribute("aria-selected", "true");
-  await expect(page.locator('[data-testid="range-preset"][data-preset="custom"]')).toHaveAttribute(
+  await openPeriodMenu(page);
+  await expect(page.locator('[data-testid="period-option"][data-preset="custom"]')).toHaveAttribute(
     "aria-checked",
     "true",
   );
@@ -179,15 +198,13 @@ test("an empty period on a project page shows the message, and restoring the per
   const nebulaRow = page.locator(`[data-testid="group-row"][data-group-key="${NEBULA_KEY}"]`);
   await nebulaRow.getByTestId("group-open").click();
 
-  await page.locator('[data-testid="range-preset"][data-preset="custom"]').click();
-  await page.getByTestId("range-from").fill("1999-01-01");
-  await page.getByTestId("range-to").fill("1999-01-31");
-  await page.getByTestId("range-to").press("Tab");
+  await choosePeriodPreset(page, "custom");
+  await fillCustomPeriod(page, "1999-01-01", "1999-01-31");
 
   await expect(page.getByTestId("page-missing")).toBeVisible();
   await expect(page.getByTestId("report-tabs")).toHaveCount(0);
 
-  await page.locator('[data-testid="range-preset"][data-preset="all"]').click();
+  await choosePeriodPreset(page, "all");
 
   await expect(page.getByTestId("page-missing")).toHaveCount(0);
   await expect(page.getByTestId("report-tabs")).toBeVisible();

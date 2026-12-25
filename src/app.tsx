@@ -28,29 +28,34 @@
  */
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef } from "preact/hooks";
-import { t, tCompareText, tNumber } from "./i18n/index.js";
+import { t, tNumber } from "./i18n/index.js";
 import { AppBar } from "./components/app-bar.js";
-import { ContextBar } from "./components/context-bar.js";
+import { CostChart } from "./components/cost-chart.js";
 import { EmptyState } from "./components/empty-state.js";
 import { GapIndicators } from "./components/gap-indicators.js";
 import { groupLabelText } from "./components/group-label.js";
 import { HeadlineTotal } from "./components/headline-total.js";
 import { ModelPanel, type ModelScope } from "./components/model-panel.js";
-import { OverviewTable } from "./components/overview-table.js";
-import { rangeLabel } from "./components/range-label.js";
+import { ProjectList } from "./components/project-list.js";
+import { periodButtonLabel, rangeLabel } from "./components/range-label.js";
+import type { PeriodMenuProps } from "./components/period-menu.js";
 import { ReportTabs, panelId } from "./components/report-tabs.js";
 import { SessionDetail } from "./components/session-detail.js";
-import { SessionTable } from "./components/session-table.js";
+import {
+  SessionList,
+  SessionOrderToggle,
+  VISIBLE_SESSION_LIMIT,
+} from "./components/session-list.js";
 import { SettingsPage } from "./components/settings-page.js";
-import { TrendSection, type TrendScope } from "./components/trend-section.js";
 import { dayStringsOf, isAllTime } from "./model/date-range.js";
 import { projectKey } from "./model/project-assignment.js";
 import { compareSessionRows, findGroup, findSession } from "./model/report.js";
 import type { GroupRow } from "./model/report-types.js";
-import { buildTrend } from "./model/trend.js";
+import { buildChartSeries } from "./model/trend.js";
 import { localZoneOffset } from "./services/zone.js";
 import {
   activeRange,
+  clearRange,
   closeSettings,
   customFromDay,
   customToDay,
@@ -62,6 +67,7 @@ import {
   ownPricesEnabled,
   page,
   pageKey,
+  periodComparison,
   rangeInvalid,
   rangePreset,
   recomputation,
@@ -69,16 +75,13 @@ import {
   reportTab,
   runScan,
   scanState,
-  sessionSortDirection,
-  sessionSortField,
+  sessionOrder,
   setCustomDays,
   setRangePreset,
   setReportTab,
-  setSessionSort,
-  setTrendGranularity,
-  trendGranularity,
+  setSessionOrder,
+  showAllSessions,
 } from "./state/app-state.js";
-import { RecomputeNote } from "./components/recompute-note.js";
 
 const NO_PROJECT_KEY = projectKey({ kind: "none" });
 
@@ -90,6 +93,12 @@ export function App() {
   const currentReport = report.value;
   const currentPage = page.value;
 
+  const emptyPeriod =
+    currentReport !== null &&
+    currentReport.projectGroups.length === 0 &&
+    !isAllTime(currentReport.range) &&
+    currentReport.excluded.sessions > 0;
+
   // US-5.1 (S13): rangeActive is a property of the report actually shown,
   // not of the control state.
   const rangeActive = currentReport !== null && !isAllTime(currentReport.range);
@@ -99,30 +108,53 @@ export function App() {
       ? { from: customFromDay.value, to: customToDay.value }
       : dayStringsOf(activeRange.value, localZoneOffset);
 
-  const contextBar = (
-    <ContextBar
-      range={{
-        preset: currentPreset,
-        fromDay: displayFromDay,
-        toDay: displayToDay,
-        invalid: rangeInvalid.value,
-        onPreset: setRangePreset,
-        onCustomDays: setCustomDays,
-      }}
-    />
-  );
+  // S16e D2: the period menu lives in the app bar, on every report page.
+  const periodMenuProps: PeriodMenuProps = {
+    preset: currentPreset,
+    activeLabel: periodButtonLabel(currentPreset, activeRange.value),
+    fromDay: displayFromDay,
+    toDay: displayToDay,
+    invalid: rangeInvalid.value,
+    onPreset: setRangePreset,
+    onCustomDays: setCustomDays,
+  };
 
   // NFR-11: focus moves to the new page's heading on navigation, but NOT on
-  // first mount.
+  // first mount. S16e plan §5.5: the empty-period "Alles" button also moves
+  // focus to the heading, because the button itself disappears once the
+  // branch stops applying — `pendingHeadingFocusRef` is the mechanism the
+  // button sets, honoured by this same effect alongside the pageKey
+  // comparison.
   const headingRef = useRef<HTMLHeadingElement | null>(null);
   const previousPageKeyRef = useRef<string | null>(null);
+  const pendingHeadingFocusRef = useRef(false);
   const currentPageKey = pageKey(currentPage);
   useEffect(() => {
-    if (previousPageKeyRef.current !== null && previousPageKeyRef.current !== currentPageKey) {
+    if (
+      (previousPageKeyRef.current !== null && previousPageKeyRef.current !== currentPageKey) ||
+      pendingHeadingFocusRef.current
+    ) {
       headingRef.current?.focus();
     }
+    pendingHeadingFocusRef.current = false;
     previousPageKeyRef.current = currentPageKey;
-  }, [currentPageKey]);
+  }, [currentPageKey, emptyPeriod]);
+
+  // S16e plan §5.4: focus after "show all" moves to the open button of the
+  // first newly revealed row (the ninth session), not to the heading — the
+  // list did not change identity, it grew. Same pending-flag mechanism as
+  // the heading above, triggered by `showAllSessions` rather than the page.
+  const pendingShowAllFocusRef = useRef(false);
+  const showAllSessionsValue = showAllSessions.value;
+  useEffect(() => {
+    if (pendingShowAllFocusRef.current) {
+      const openButtons = document.querySelectorAll<HTMLButtonElement>(
+        '[data-testid="session-open"]',
+      );
+      openButtons[VISIBLE_SESSION_LIMIT]?.focus();
+    }
+    pendingShowAllFocusRef.current = false;
+  }, [showAllSessionsValue]);
 
   const scanIndicator = scanState.value === "scanning" && (
     <p data-testid="scan-running">{t("scan.running")}</p>
@@ -160,7 +192,6 @@ export function App() {
       <>
         {back}
         {heading(headingText)}
-        {contextBar}
         <p class="page-missing" data-testid="page-missing">
           {message}
         </p>
@@ -173,7 +204,6 @@ export function App() {
       <>
         {back}
         {heading(headingText)}
-        {contextBar}
         {scanIndicator}
       </>
     );
@@ -190,12 +220,6 @@ export function App() {
     );
   }
 
-  const emptyPeriod =
-    currentReport !== null &&
-    currentReport.projectGroups.length === 0 &&
-    !isAllTime(currentReport.range) &&
-    currentReport.excluded.sessions > 0;
-
   function startPage(): ComponentChildren {
     if (currentReport === null) {
       return notReadyPage();
@@ -208,17 +232,30 @@ export function App() {
         return (
           <>
             {heading(t("overview.heading"))}
-            {contextBar}
             {scanIndicator}
           </>
         );
       }
-      const period = rangeLabel(currentReport.range);
+      // S16e review: the sentence names the period exactly as the period
+      // menu's own button does, so the two cannot disagree on screen. The
+      // catalogue quotes `{period}`, because a preset name ("Dieses
+      // Quartal") is not grammatical inserted bare into the sentence.
+      const period = periodButtonLabel(currentPreset, currentReport.range);
       return (
         <>
           {heading(t("overview.heading"))}
-          {contextBar}
-          <p data-testid="page-empty-period">{t("start.emptyPeriod", { period: period ?? "" })}</p>
+          <p data-testid="page-empty-period">{t("start.emptyPeriod", { period })}</p>
+          <button
+            type="button"
+            class="c3p-btn c3p-btn--primary"
+            data-testid="empty-period-clear"
+            onClick={() => {
+              pendingHeadingFocusRef.current = true;
+              clearRange();
+            }}
+          >
+            {t("start.emptyPeriodAction")}
+          </button>
         </>
       );
     }
@@ -227,7 +264,6 @@ export function App() {
     const tab = reportTab.value;
     const headlineCostMicroUsd = currentReport.totals.costMicroUsd;
     const headlineSessionCount = currentReport.sessions.length;
-    const headlinePeriodLabel = rangeLabel(currentReport.range);
     const headlineRecomputation = recomputation.value?.total ?? null;
     const headlineOwnCostMicroUsd = ownPricesEnabled.value
       ? (headlineRecomputation?.costMicroUsd ?? null)
@@ -235,37 +271,31 @@ export function App() {
     const headlineOwnExcludedSessions = ownPricesEnabled.value
       ? (headlineRecomputation?.excluded.sessions ?? 0)
       : 0;
-    const trendSeries = buildTrend(
+    const chartSeries = buildChartSeries(
       currentReport.sessions,
-      trendGranularity.value,
       localZoneOffset,
       currentReport.range,
     );
-    const scope: TrendScope = { kind: "all" };
+    const scope: ModelScope = { kind: "all" };
 
     return (
       <>
         {scanIndicator}
-        <GapIndicators
-          gaps={currentReport.gaps}
-          rangeActive={rangeActive}
-          undatedExcluded={currentReport.excluded.undatedRequests}
-        />
         {heading(t("overview.heading"))}
         <HeadlineTotal
           costMicroUsd={headlineCostMicroUsd}
           sessionCount={headlineSessionCount}
-          scopeLabel={null}
-          periodLabel={headlinePeriodLabel}
           ownCostMicroUsd={headlineOwnCostMicroUsd}
           ownExcludedSessions={headlineOwnExcludedSessions}
+          comparison={periodComparison.value}
         />
-        {contextBar}
+        <CostChart series={chartSeries} label={t("chart.label")} />
         <ReportTabs
           value={tab}
           onChange={setReportTab}
           listLabelKey="tabs.projects"
           idPrefix={idPrefix}
+          trailing={null}
         />
         <div
           role="tabpanel"
@@ -275,15 +305,7 @@ export function App() {
           data-testid="tabpanel"
         >
           {tab === "list" && (
-            <OverviewTable
-              groups={currentReport.projectGroups}
-              totals={currentReport.totals}
-              onOpen={openProject}
-              ownPricesConfigured={ownPricesEnabled.value}
-              groupRecomputations={recomputation.value?.byGroupKey ?? null}
-              totalRecomputation={recomputation.value?.total ?? null}
-              totalSessions={currentReport.sessions.length}
-            />
+            <ProjectList groups={currentReport.projectGroups} onOpen={openProject} />
           )}
         </div>
         <div
@@ -301,15 +323,10 @@ export function App() {
             />
           )}
         </div>
-        <RecomputeNote
-          recomputation={recomputation.value?.total ?? null}
-          totalSessions={currentReport.sessions.length}
-        />
-        <TrendSection
-          series={trendSeries}
-          granularity={trendGranularity.value}
-          scope={scope}
-          onGranularity={setTrendGranularity}
+        <GapIndicators
+          gaps={currentReport.gaps}
+          rangeActive={rangeActive}
+          undatedExcluded={currentReport.excluded.undatedRequests}
         />
       </>
     );
@@ -339,10 +356,11 @@ export function App() {
 
     const label = groupLabelText(group.label);
     const showFolder = group.key === NO_PROJECT_KEY;
+    // US-2.2's two orders (S16e plan §4.3): "cost" sorts by cost, "recent"
+    // by last activity, both always descending — there is no other order
+    // and no direction control any more.
     const sortedSessions = [...group.sessions].sort(
-      compareSessionRows(sessionSortField.value, sessionSortDirection.value, {
-        compareText: tCompareText,
-      }),
+      compareSessionRows(sessionOrder.value === "cost" ? "cost" : "lastActivity", "desc"),
     );
     const groupRecompute = recomputation.value?.byGroupKey.get(group.key) ?? null;
     const headlineOwnCostMicroUsd = ownPricesEnabled.value
@@ -353,13 +371,8 @@ export function App() {
       : 0;
     const idPrefix = "project";
     const tab = reportTab.value;
-    const scope: ModelScope & TrendScope = { kind: "group", label: label.text };
-    const trendSeries = buildTrend(
-      group.sessions,
-      trendGranularity.value,
-      localZoneOffset,
-      currentReport.range,
-    );
+    const scope: ModelScope = { kind: "group", label: label.text };
+    const chartSeries = buildChartSeries(group.sessions, localZoneOffset, currentReport.range);
 
     return (
       <>
@@ -369,17 +382,21 @@ export function App() {
         <HeadlineTotal
           costMicroUsd={group.totals.costMicroUsd}
           sessionCount={group.sessionCount}
-          scopeLabel={null}
-          periodLabel={rangeLabel(currentReport.range)}
           ownCostMicroUsd={headlineOwnCostMicroUsd}
           ownExcludedSessions={headlineOwnExcludedSessions}
+          comparison={null}
         />
-        {contextBar}
+        <CostChart series={chartSeries} label={t("chart.label")} />
         <ReportTabs
           value={tab}
           onChange={setReportTab}
           listLabelKey="tabs.sessions"
           idPrefix={idPrefix}
+          trailing={
+            tab === "list" ? (
+              <SessionOrderToggle order={sessionOrder.value} onOrder={setSessionOrder} />
+            ) : null
+          }
         />
         <div
           role="tabpanel"
@@ -389,16 +406,17 @@ export function App() {
           data-testid="tabpanel"
         >
           {tab === "list" && (
-            <SessionTable
+            <SessionList
               groupKey={group.key}
               groupLabel={label.text}
               sessions={sortedSessions}
-              sortField={sessionSortField.value}
-              sortDirection={sessionSortDirection.value}
-              onSort={setSessionSort}
+              showAll={showAllSessions.value}
+              onShowAll={() => {
+                pendingShowAllFocusRef.current = true;
+                showAllSessions.value = true;
+              }}
               onOpen={(sessionId) => openSession(sessionId, group.key)}
               showFolder={showFolder}
-              sessionRecomputations={recomputation.value?.bySessionId ?? null}
             />
           )}
         </div>
@@ -413,12 +431,6 @@ export function App() {
             <ModelPanel breakdown={group.models} totals={group.totals} scope={scope} />
           )}
         </div>
-        <TrendSection
-          series={trendSeries}
-          granularity={trendGranularity.value}
-          scope={scope}
-          onGranularity={setTrendGranularity}
-        />
       </>
     );
   }
@@ -492,7 +504,7 @@ export function App() {
             )}
             {session.isPartial && (
               <span
-                class="session-table__partial"
+                class="session-list__partial"
                 data-testid="partial-badge"
                 title={t("session.partialTitle", {
                   included: tNumber(session.totals.requests),
@@ -518,12 +530,10 @@ export function App() {
         <HeadlineTotal
           costMicroUsd={session.totals.costMicroUsd}
           sessionCount={null}
-          scopeLabel={null}
-          periodLabel={rangeLabel(currentReport.range)}
           ownCostMicroUsd={headlineOwnCostMicroUsd}
           ownExcludedSessions={0}
+          comparison={null}
         />
-        {contextBar}
         <SessionDetail
           session={session}
           rangeActive={rangeActive}
@@ -539,6 +549,7 @@ export function App() {
         scanning={scanState.value === "scanning"}
         lastScanAt={lastScanAt.value}
         onOpenSettings={openSettings}
+        period={currentPage.kind === "settings" ? null : periodMenuProps}
       />
 
       <div class="page">

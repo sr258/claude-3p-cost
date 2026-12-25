@@ -155,8 +155,8 @@
    actively misleading. The button itself stays UNPOSITIONED: `::after`'s
    `inset: 0` must resolve against the `<tr>` (which gets `position:
    relative` below), never against the button's own box. */
-.overview-table tbody tr,
-.session-table tbody tr {
+.project-list tbody tr,
+.session-list tbody tr {
   position: relative;
 }
 
@@ -194,8 +194,8 @@
   outline-offset: -2px;
 }
 
-.overview-table tbody tr:hover,
-.session-table tbody tr:hover {
+.project-list tbody tr:hover,
+.session-list tbody tr:hover {
   background: var(--c3p-row-hover);
 }
 
@@ -203,8 +203,8 @@
    must be raised above the row overlay, or the overlay wins hit-testing and
    the title never appears on hover — a click on them still bubbles up to
    the button and still navigates, because they are INSIDE it. */
-.session-table__partial,
-.session-table__folder {
+.session-list__partial,
+.session-list__folder {
   position: relative;
   z-index: 1;
 }
@@ -356,53 +356,29 @@ body {
   color: var(--c3p-text-secondary);
 }
 
-/* ─── Overview table (S8, US-2.1) ────────────────────────────────────────── */
+/* ─── Project list (S16e plan §5.4, US-2.1) ──────────────────────────────── */
+/* Replaces `.overview-table` (S8): name · bar · cost, no total row, no
+   exclusion row, no own-cost column — the headline carries the total now. */
 
-.overview-table {
+.project-list {
   width: 100%;
   border-collapse: collapse;
   font-size: var(--c3p-font-s);
 }
 
-.overview-table th,
-.overview-table td {
+.project-list th,
+.project-list td {
   padding: 0.375rem 0.75rem;
   text-align: left;
 }
 
-.overview-table th:not(:first-child),
-.overview-table td:not(:first-child) {
+.project-list [data-testid="cell-cost"] {
   text-align: right;
-}
-
-.overview-table th:not(:first-child),
-.overview-table td:not(:first-child) {
   font-variant-numeric: tabular-nums;
 }
 
-.overview-table thead th {
-  position: sticky;
-  top: 0;
-  /* Above the row overlay's raised badge/folder spans (z-index: 1 above),
-     an unpositioned child of a `relative` `<tr>` with no z-index of its own
-     — so the header stays above it while scrolling (S16c §4.2, §9.2). */
-  z-index: 2;
-  background: var(--c3p-surface);
-  /* `inset` box-shadow, not `border-bottom`: with `border-collapse:
-     collapse` a collapsed border edge does not travel with a sticky cell,
-     and the header's underline would be left behind on scroll (D5). */
-  box-shadow: inset 0 -1px 0 var(--c3p-border);
-  color: var(--c3p-text-secondary);
-  font-weight: 600;
-}
-
-.overview-table tbody tr {
+.project-list tbody tr {
   border-bottom: 1px solid var(--c3p-contrast-10);
-}
-
-.overview-table tfoot tr {
-  border-top: 1px solid var(--c3p-border);
-  font-weight: 600;
 }
 
 /* ─── Visually hidden (accessible-only) content ─────────────────────────── */
@@ -421,7 +397,9 @@ body {
 
 /* ─── Group row (US-2.2) ──────────────────────────────────────────────────── */
 
-.overview-table th[scope="row"] {
+.project-list th[scope="row"],
+.session-list th[scope="row"],
+.model-panel__table th[scope="row"] {
   font-weight: normal;
 }
 
@@ -435,60 +413,40 @@ body {
   color: var(--c3p-text-secondary);
 }
 
-/* ─── Session list table (US-2.2) ─────────────────────────────────────────── */
+/* ─── Session list (S16e plan §5.4, US-2.2) ──────────────────────────────── */
+/* Replaces `.session-table` (S9): name · bar · cost, with a secondary
+   (last-activity) line. No five-way sort, no per-session own-cost line —
+   the order toggle lives on the tab row (`.report-tabs__trailing`). */
 
-.session-table {
+.session-list {
   width: 100%;
   border-collapse: collapse;
   font-size: var(--c3p-font-xs);
   background: var(--c3p-surface-raised);
 }
 
-.session-table th,
-.session-table td {
+.session-list th,
+.session-list td {
   padding: var(--c3p-space-xs) var(--c3p-space-s);
   text-align: left;
 }
 
-.session-table th:not(:first-child),
-.session-table td:not(:first-child) {
+.session-list [data-testid="cell-cost"] {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
 
-/* S16c §5.2: `.session-table__scroll` and its `min-width` are gone — with
-   the nested session panel row removed, `.session-table` is a top-level
-   block and its header sticks to the PAGE viewport for the first time
-   (previously inert, D5/S16b plan §4.2; this is the day that changes). */
-.session-table thead th {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  background: var(--c3p-surface-raised);
-  box-shadow: inset 0 -1px 0 var(--c3p-border);
-  color: var(--c3p-text-secondary);
-  font-weight: 600;
-}
-
-.session-table thead th[aria-sort="ascending"] button::after {
-  content: " \25B2";
-}
-
-.session-table thead th[aria-sort="descending"] button::after {
-  content: " \25BC";
-}
-
-.session-table tbody tr {
+.session-list tbody tr {
   border-bottom: 1px solid var(--c3p-contrast-10);
 }
 
-.session-table tr[data-archived="true"] {
+.session-list tr[data-archived="true"] {
   background: var(--c3p-contrast-5);
   color: var(--c3p-text-secondary);
 }
 
-.session-table [data-testid="archived-badge"],
-.session-table__partial {
+.session-list [data-testid="archived-badge"],
+.session-list__partial {
   margin-left: var(--c3p-space-xs);
   padding: 0 var(--c3p-space-xs);
   border: 1px solid var(--c3p-border);
@@ -497,17 +455,28 @@ body {
   text-transform: uppercase;
 }
 
+.session-list__id {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+/* `session-detail.tsx`'s own session-id span is out of this session's scope
+   (S16f's business, CLAUDE.md) and keeps the pre-S16e class name. */
 .session-table__id {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
 /* US-2.4 (S16c §4.6): the no-project page's per-row folder label, inside the
    row-open button. */
-.session-table__folder {
+.session-list__folder {
   display: inline-block;
   margin-left: var(--c3p-space-s);
   color: var(--c3p-text-secondary);
   font-size: var(--c3p-font-xxs);
+}
+
+/* S16e plan §5.4: "show all" action, below the list. */
+.session-show-all {
+  margin-top: var(--c3p-space-s);
 }
 
 /* ─── Session detail / cost drivers (S11, US-3.1) ────────────────────────── */
@@ -618,69 +587,75 @@ body {
   font-weight: 600;
 }
 
-/* ─── Gap indicators (S10, US-1.5) ───────────────────────────────────────── */
+/* ─── Data gaps, as sentences (S16e plan §5.5, US-1.5) ───────────────────── */
+/* Replaces the `.gap-indicators`/`.gap-chip*` strip of S10: plain `<p>`
+   sentences below the tab panel, not chips. */
 
-.gap-indicators {
+.gap-notes {
   width: 100%;
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--c3p-space-s);
-  font-size: var(--c3p-font-xs);
-}
-
-.gap-chip {
-  display: flex;
-  align-items: baseline;
+  flex-direction: column;
   gap: var(--c3p-space-xs);
-  padding: var(--c3p-space-xxs) var(--c3p-space-s);
-  border: 1px solid var(--c3p-warning);
-  border-radius: var(--c3p-radius-s);
-  background: rgba(240, 160, 48, 0.1);
-  color: var(--c3p-warning-text);
-}
-
-.gap-chip__explanation {
+  font-size: var(--c3p-font-s);
   color: var(--c3p-text-secondary);
+  margin-top: var(--c3p-space-m);
 }
 
-/* ─── Date range filter (S13, US-5.1) ────────────────────────────────────── */
+/* ─── Period menu (S16e, US-5.1) ─────────────────────────────────────────── */
+/* Replaces `.range-filter*` and `.context-bar` (S13/S16a): the period
+   control is now a disclosure in the app bar (D4), on every report page. */
 
-.range-filter {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--c3p-space-m);
+.period-menu {
+  position: relative;
 }
 
-.range-filter__chips {
+.period-menu__popover {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 10;
   display: flex;
+  flex-direction: column;
+  gap: var(--c3p-space-s);
+  margin-top: var(--c3p-space-xs);
+  padding: var(--c3p-space-s);
+  border: 1px solid var(--c3p-border);
+  border-radius: var(--c3p-radius-m);
+  background: var(--c3p-surface-raised);
+  box-shadow: 0 4px 12px var(--c3p-contrast-20);
+}
+
+.period-menu__presets {
+  display: flex;
+  flex-direction: column;
   gap: var(--c3p-space-xs);
 }
 
-.range-filter__dates {
+.period-menu__dates {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--c3p-space-s);
   font-size: var(--c3p-font-s);
+  padding-top: var(--c3p-space-xs);
+  border-top: 1px solid var(--c3p-contrast-10);
 }
 
-.range-filter__dates label {
+.period-menu__dates label {
   display: flex;
   align-items: center;
   gap: var(--c3p-space-xs);
+}
+
+[data-testid="period-invalid"] {
+  width: 100%;
+  color: var(--c3p-warning-text);
+  font-size: var(--c3p-font-xs);
 }
 
 /* ─── Navigation shell (S16a, US-2.2/US-2.3/US-2.4/US-5.1/US-5.2) ────────── */
 /* `.app-nav` is gone (S16d): the two-item nav bar is replaced by the
    single settings button inside `.app-bar`. */
-
-.context-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--c3p-space-m);
-  width: 100%;
-}
 
 /* ─── Back link and report tabs (S16c, US-2.1/US-2.2/US-2.3) ─────────────── */
 
@@ -694,8 +669,14 @@ body {
 
 .report-tabs {
   display: flex;
+  align-items: center;
   gap: var(--c3p-space-xs);
   border-bottom: 1px solid var(--c3p-border);
+}
+
+/* S16e D14: the session-order toggle, at the right end of the tab row. */
+.report-tabs__trailing {
+  margin-left: auto;
 }
 
 /* S16a §6.6 (D11, partially — S16b finishes it): one wrapper so the context
@@ -782,16 +763,69 @@ h1[data-testid="page-heading"] {
 
 .model-panel__table th,
 .model-panel__table td {
-  padding: var(--c3p-space-xs) 0;
+  /* Horizontal padding so the shared row's chevron cell does not abut the
+     cost cell's text ("360.35 USD›"). The first and last cell lose it
+     again below, to keep the panel's own edges flush. */
+  padding: var(--c3p-space-xs) var(--c3p-space-s);
   text-align: left;
 }
 
-.model-panel__table th:not(:first-child),
-.model-panel__table td:not(:first-child) {
+.model-panel__table tr > :first-child {
+  padding-left: 0;
+}
+
+.model-panel__table tr > :last-child {
+  padding-right: 0;
+}
+
+.model-panel__table [data-testid="cell-model-cost"] {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
 
+/* ─── Shared row bar and secondary text (S16e plan §5.4) ─────────────────
+   One bar style for all three lists (project, session, model) — folds in
+   the S10 `.model-bar-track`/`.model-bar` pair. `aria-hidden` on the cell,
+   never conveying anything by colour or length alone (NFR-11). */
+
+/* The bar cell needs a width of its own: with `table-layout: auto` the name
+   and cost cells otherwise take everything and the bar collapses — measured
+   at 0px wide in the Models tab, i.e. no bar at all, which is exactly what
+   US-3.3 asks every list row to carry. */
+.cost-bar-row__bar {
+  width: 25%;
+  min-width: 3rem;
+}
+
+.cost-bar {
+  display: block;
+  width: 100%;
+  height: 4px;
+  background: var(--c3p-contrast-10);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.cost-bar__fill {
+  display: block;
+  height: 100%;
+  background: var(--c3p-primary);
+}
+
+.cost-bar-row__secondary {
+  margin-left: var(--c3p-space-s);
+  color: var(--c3p-text-secondary);
+  font-size: var(--c3p-font-xxs);
+}
+
+.cost-bar-row__secondary--block {
+  display: block;
+  margin-left: 0;
+  margin-top: var(--c3p-space-xxs);
+}
+
+/* `session-detail.tsx`'s category-share bar is out of this session's scope
+   (S16f's business, CLAUDE.md) and keeps the pre-S16e class names. */
 .model-bar-track {
   width: 100%;
   height: 4px;
@@ -808,86 +842,89 @@ h1[data-testid="page-heading"] {
 /* `.status-bar` is gone (S16d): there is no status bar — the last-scan
    time moved into `.app-bar__meta`, and the rest moved into `.settings`. */
 
-/* ─── Date range validation message (S13, US-5.1, Q15) ───────────────────── */
+/* ─── Cost chart (S16e, US-5.2/US-3.3, D7/D9/D10) ────────────────────────── */
+/* Replaces `.trend-section*`/`.trend-table*`/`.trend-granularity` (S14).
+   Hand-rolled HTML/CSS columns — no `<svg>` anywhere (D9). */
 
-[data-testid="range-invalid"] {
+.cost-chart {
+  position: relative;
   width: 100%;
-  color: var(--c3p-warning-text);
+  margin: 0;
+  padding: var(--c3p-space-m) 0;
+}
+
+/* Shown only while a column is hovered or focused, and positioned by
+   `cost-chart.tsx`'s layout effect over its own column, clamped to the
+   chart box at both ends. `left` is set inline in px; the translate is what
+   centres it on that point. */
+.cost-chart__tip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform: translateX(-50%);
+  max-width: 100%;
+  padding: var(--c3p-space-xxs) var(--c3p-space-s);
+  border-radius: var(--c3p-radius-s);
+  background: var(--c3p-text-primary);
+  color: var(--c3p-surface);
   font-size: var(--c3p-font-xs);
+  white-space: nowrap;
 }
 
-/* ─── Trend section (S14, US-5.2) ─────────────────────────────────────────── */
-
-.trend-section {
-  width: 100%;
-  border: 1px solid var(--c3p-border);
-  border-radius: var(--c3p-radius-m);
-  background: var(--c3p-surface-raised);
-  padding: var(--c3p-space-m);
-  font-size: var(--c3p-font-s);
-}
-
-/* S16c: the section's visible name, since the Trend page's `<h1>` is gone
-   and the page heading now names the page, not this block. */
-.trend-section__heading {
-  margin: 0 0 var(--c3p-space-s);
-  font-size: var(--c3p-font-m);
-}
-
-.trend-section__controls {
+.cost-chart__bars {
   display: flex;
-  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 2px;
+  height: 8rem;
+  margin-top: var(--c3p-space-l);
+  /* Room for the axis labels, which hang below each column rather than
+     sitting inside it — inside, a short bar and the label of the column
+     beside it overlap, and the label of a tall bar is drawn in secondary
+     text ON the bar (US-3.3: the chart stays legible). */
+  margin-bottom: var(--c3p-space-l);
+}
+
+.cost-chart__column {
+  position: relative;
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--c3p-space-m);
-  margin: var(--c3p-space-m) 0;
+  height: 100%;
+  min-width: 2px;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
 }
 
-.trend-granularity {
-  display: flex;
-  gap: var(--c3p-space-xs);
-}
-
-.trend-section__scope {
-  display: flex;
-  align-items: center;
-  gap: var(--c3p-space-s);
-  color: var(--c3p-text-secondary);
-}
-
-.trend-table {
+.cost-chart__fill {
   width: 100%;
-  border-collapse: collapse;
+  min-height: 1px;
+  background: var(--c3p-primary);
+  border-radius: 1px 1px 0 0;
 }
 
-.trend-table th,
-.trend-table td {
-  padding: var(--c3p-space-xs) var(--c3p-space-s);
-  text-align: left;
+.cost-chart__column[data-zero="true"] .cost-chart__fill {
+  background: var(--c3p-contrast-10);
 }
 
-.trend-table th:not(:first-child),
-.trend-table td:not(:first-child) {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
-/* Zero-filled rows are distinguished by content ("0,00 USD") and by
-   data-zero, never by colour alone (NFR-11); this dims them slightly as a
-   SECONDARY cue only. */
-.trend-table tr[data-zero="true"] {
+.cost-chart__axis-label {
+  position: absolute;
+  top: calc(100% + var(--c3p-space-xxs));
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: var(--c3p-font-xxs);
   color: var(--c3p-text-secondary);
+  white-space: nowrap;
 }
 
-[data-testid="trend-undated"],
-[data-testid="trend-unfilled"] {
+[data-testid="chart-undated"],
+[data-testid="chart-unfilled"] {
   margin-top: var(--c3p-space-s);
   color: var(--c3p-text-secondary);
   font-size: var(--c3p-font-xs);
-}
-
-[data-testid="trend-empty"] {
-  color: var(--c3p-text-secondary);
 }
 
 /* ─── Price table editor (S15, US-4.2) ───────────────────────────────────── */
@@ -999,21 +1036,10 @@ h1[data-testid="page-heading"] {
   color: var(--c3p-text-secondary);
 }
 
-/* S16: dual cost display + transparency (recompute-note, recompute-panel, the
-   overview's own-price column). */
-.recompute-note {
-  display: flex;
-  flex-direction: column;
-  gap: var(--c3p-space-xxs);
-  font-size: var(--c3p-font-s);
-  color: var(--c3p-text-secondary);
-  margin-top: var(--c3p-space-xs);
-}
-
-.recompute-note__exclusion {
-  color: var(--c3p-warning-text);
-}
-
+/* S16: dual cost display + transparency (recompute-panel). `recompute-note`
+   and the overview/session own-price columns are gone (S16e US-2.1/US-2.2:
+   the reduced lists carry no own-cost column; the headline's ⚠ marker is
+   the remaining explanation). */
 .recompute-table {
   width: 100%;
   border-collapse: collapse;
@@ -1037,26 +1063,10 @@ h1[data-testid="page-heading"] {
   margin-top: var(--c3p-space-xs);
 }
 
-/* The overview/session own-price cell: `data-computed="true"` (never colour
-   alone, NFR-11) plus the "≈" glyph already in the text. */
+/* The recompute panel's own-price cell: `data-computed="true"` (never
+   colour alone, NFR-11) plus the "≈" glyph already in the text. */
 td[data-computed="true"] {
   font-style: italic;
-}
-
-.overview-table__cost-not-computable,
-.session-table__cost-not-computable {
-  color: var(--c3p-text-secondary);
-  font-style: normal;
-}
-
-.overview-table__excluded-row {
-  color: var(--c3p-text-secondary);
-}
-
-.session-table__cost-own {
-  display: block;
-  font-size: var(--c3p-font-xs);
-  color: var(--c3p-text-secondary);
 }
 
 /* ─── Settings page (S16d, US-1.1/US-1.2/US-4.1/US-4.2/NFR-3/NFR-7) ──────── */

@@ -24,8 +24,16 @@
  * number is already text in the row, so a screen reader would otherwise
  * announce it twice, and nothing here is conveyed by colour or bar length
  * alone (NFR-11).
+ *
+ * S16e plan §5.4 (D15): the `<tbody>` becomes one `CostBarRow` per model,
+ * aligning with the project and session lists. The bar's WIDTH now scales
+ * to the largest row (including the unattributed row in that maximum),
+ * exactly like the other two lists, while `data-share` keeps the model's
+ * TRUE share — the two deliberately differ and both are asserted. Figures
+ * and shares themselves are unchanged.
  */
-import { t, tCurrency, tPercent } from "../i18n/index.js";
+import { t, tPercent } from "../i18n/index.js";
+import { CostBarRow } from "./cost-bar-row.js";
 import { costShare, unattributedCostMicroUsd } from "../model/report.js";
 import type { CostTotals, ModelBreakdown } from "../model/report-types.js";
 
@@ -67,45 +75,71 @@ export function ModelPanel(props: ModelPanelProps) {
       {breakdown.models.length === 0 && unattributed === 0 ? (
         <p data-testid="model-empty">{t("models.empty")}</p>
       ) : (
-        <table class="model-panel__table">
-          <thead>
-            <tr>
-              <th scope="col">{t("models.columnModel")}</th>
-              <th scope="col">{t("models.columnCost")}</th>
-              <th scope="col">{t("models.columnShare")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {breakdown.models.map((model) => {
-              const share = costShare(model.costMicroUsd, breakdown.costMicroUsd);
-              return (
-                <tr key={model.model} data-testid="model-row" data-model={model.model}>
-                  <td data-testid="cell-model">{model.model}</td>
-                  <td data-testid="cell-model-cost">{tCurrency(model.costMicroUsd / 1e6)}</td>
-                  <td data-testid="cell-model-share">
-                    <span>{tPercent(share)}</span>
-                    <div class="model-bar-track">
-                      <div
-                        class="model-bar"
-                        data-testid="model-share-bar"
-                        data-share={share.toFixed(4)}
-                        aria-hidden="true"
-                        style={{ width: `${share * 100}%` }}
-                      />
-                    </div>
-                  </td>
+        (() => {
+          // The bar maximum includes the unattributed row (LEARNINGS: the
+          // bar maximum and the true share are two different numbers — a
+          // fixture where they differ is what proves this isn't a share-
+          // scaled bar in disguise).
+          const maxCostMicroUsd = Math.max(
+            ...breakdown.models.map((m) => m.costMicroUsd),
+            unattributed,
+            1,
+          );
+          return (
+            <table class="model-panel__table">
+              <thead class="visually-hidden">
+                <tr>
+                  <th scope="col">{t("models.columnModel")}</th>
+                  <th scope="col" aria-hidden="true" />
+                  <th scope="col">{t("models.columnCost")}</th>
+                  <th scope="col" aria-hidden="true" />
                 </tr>
-              );
-            })}
-            {unattributed > 0 && (
-              <tr data-testid="model-unattributed-row">
-                <td data-testid="cell-model">{t("models.unattributed")}</td>
-                <td data-testid="cell-model-cost">{tCurrency(unattributed / 1e6)}</td>
-                <td data-testid="cell-model-share" />
-              </tr>
-            )}
-          </tbody>
-        </table>
+              </thead>
+              <tbody>
+                {breakdown.models.map((model) => {
+                  const share = costShare(model.costMicroUsd, breakdown.costMicroUsd);
+                  return (
+                    <CostBarRow
+                      key={model.model}
+                      rowTestId="model-row"
+                      rowAttributes={{ "data-model": model.model }}
+                      name={model.model}
+                      nameTestId="cell-model"
+                      secondary={tPercent(share)}
+                      secondaryTestId="cell-model-share"
+                      secondaryBlock={false}
+                      costMicroUsd={model.costMicroUsd}
+                      costTestId="cell-model-cost"
+                      barShare={model.costMicroUsd / maxCostMicroUsd}
+                      barTestId="model-share-bar"
+                      barData={{ "data-share": share.toFixed(4) }}
+                      onOpen={null}
+                      openTestId={null}
+                    />
+                  );
+                })}
+                {unattributed > 0 && (
+                  <CostBarRow
+                    rowTestId="model-unattributed-row"
+                    rowAttributes={null}
+                    name={t("models.unattributed")}
+                    nameTestId="cell-model"
+                    secondary={null}
+                    secondaryTestId="cell-model-share"
+                    secondaryBlock={false}
+                    costMicroUsd={unattributed}
+                    costTestId="cell-model-cost"
+                    barShare={unattributed / maxCostMicroUsd}
+                    barTestId="model-share-bar"
+                    barData={null}
+                    onOpen={null}
+                    openTestId={null}
+                  />
+                )}
+              </tbody>
+            </table>
+          );
+        })()
       )}
     </section>
   );

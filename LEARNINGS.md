@@ -9,6 +9,21 @@ Newest entry first.
 
 ---
 
+- **A bar, chart or popover needs one Playwright test that measures its box.**
+  jsdom has no layout: a bar set to 42% of a cell 0 px wide passes every unit
+  test and is invisible on screen. Check `getBoundingClientRect()` and look at a
+  screenshot.
+- **A sum check cannot see an extra empty bucket.** The total stays right when a
+  time series has one zero step too many. Also pin the number of steps and the
+  last key, and check whether a day-count helper includes both ends before
+  dividing by 7.
+- **Nothing fails when a translation key has no reader.** `tsc` only reports
+  missing keys, so planned deletions and new keys that were never wired up go
+  unnoticed. Search for readers at the end, including plural base names and keys
+  built in template strings such as `prices.json.invalid.*`; a plain search
+  reports those as unused.
+- **A dependency test must compare both values before and after the change.**
+  Merely reading the second value (`void x.value`) can never fail.
 - **Whether a label is safe to show depends on the code that fills it, not the
   code that displays it.** `RootCandidate.label` is a harmless pattern for
   folders found automatically, but the full path for ones added by hand. Check

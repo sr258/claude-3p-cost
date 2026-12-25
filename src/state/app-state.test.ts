@@ -136,16 +136,20 @@ import { DEFAULT_PRICES } from "../model/default-prices.js";
 import {
   activeRange,
   clearRange,
+  closeSettings,
   costBasis,
   exportPrices,
   fullReport,
   lastScanAt,
+  nowMs,
   openProject,
   openSession,
+  openSettings,
   openStart,
   ownPricesEnabled,
   page,
   pageKey,
+  periodComparison,
   priceOverrides,
   priceTable,
   problemCount,
@@ -157,15 +161,14 @@ import {
   resetAllPrices,
   runScan,
   scanState,
-  sessionSortDirection,
-  sessionSortField,
+  sessionOrder,
   setCustomDays,
   setOwnPricesEnabled,
   setPrice,
   setRangePreset,
   setReportTab,
-  setSessionSort,
-  trendGranularity,
+  setSessionOrder,
+  showAllSessions,
 } from "./app-state.js";
 
 describe("runScan", () => {
@@ -238,21 +241,58 @@ describe("page / pageKey / openStart / openProject / openSession (S16c §3.1)", 
     expect(page.value).toEqual({ kind: "session", sessionId: "sess-1", projectKey: "proj-1" });
   });
 
-  it("openStart resets the report tab but leaves the period, the sort and the trend granularity alone", () => {
+  it("openStart resets the report tab and showAllSessions but leaves the period and the order alone", () => {
     setReportTab("models");
     setRangePreset("thisMonth");
-    setSessionSort("duration");
-    trendGranularity.value = "day";
+    setSessionOrder("recent");
+    showAllSessions.value = true;
 
     openStart();
 
     expect(page.value).toEqual({ kind: "start" });
     expect(reportTab.value).toBe("list");
     expect(rangePreset.value).toBe("thisMonth");
-    expect(sessionSortField.value).toBe("duration");
-    expect(trendGranularity.value).toBe("day");
+    expect(sessionOrder.value).toBe("recent");
+    expect(showAllSessions.value).toBe(false);
 
     setRangePreset("all");
+    setSessionOrder("cost");
+  });
+
+  it("openProject keeps showAllSessions when returning to the same project", () => {
+    openProject("proj-1");
+    showAllSessions.value = true;
+    // Simulates the session page's back link, which also calls openProject.
+    openProject("proj-1");
+    expect(showAllSessions.value).toBe(true);
+    showAllSessions.value = false;
+  });
+
+  it("showAllSessions survives a visit to the settings page and back", () => {
+    // `closeSettings` restores `page.from` directly rather than going
+    // through `openProject`, which is what keeps the expanded list
+    // expanded; a settings visit is not a change of project.
+    openProject("proj-1");
+    showAllSessions.value = true;
+
+    openSettings();
+    expect(page.value).toEqual({
+      kind: "settings",
+      from: { kind: "project", projectKey: "proj-1" },
+    });
+    expect(showAllSessions.value).toBe(true);
+
+    closeSettings();
+    expect(page.value).toEqual({ kind: "project", projectKey: "proj-1" });
+    expect(showAllSessions.value).toBe(true);
+    showAllSessions.value = false;
+  });
+
+  it("openProject resets showAllSessions for a different project", () => {
+    openProject("proj-1");
+    showAllSessions.value = true;
+    openProject("proj-2");
+    expect(showAllSessions.value).toBe(false);
   });
 
   it("pageKey distinguishes two projects and two sessions", () => {
@@ -274,7 +314,7 @@ describe("runScan does not touch the page, the period or the sort", () => {
   it("extends the existing rescan test with the new location signal", async () => {
     openProject("proj-1");
     setReportTab("models");
-    setSessionSort("duration");
+    setSessionOrder("recent");
     setRangePreset("thisMonth");
     vi.mocked(scanDiscovery).mockResolvedValue(makeScanResult(0));
 
@@ -282,11 +322,12 @@ describe("runScan does not touch the page, the period or the sort", () => {
 
     expect(page.value).toEqual({ kind: "project", projectKey: "proj-1" });
     expect(reportTab.value).toBe("models");
-    expect(sessionSortField.value).toBe("duration");
+    expect(sessionOrder.value).toBe("recent");
     expect(rangePreset.value).toBe("thisMonth");
 
     openStart();
     clearRange();
+    setSessionOrder("cost");
   });
 });
 
@@ -310,38 +351,30 @@ describe("setLocale leaves the page, the report tab and the period untouched", (
   });
 });
 
-describe("sessionSortField / sessionSortDirection / setSessionSort", () => {
+describe("sessionOrder / setSessionOrder", () => {
   beforeEach(() => {
-    sessionSortField.value = "cost";
-    sessionSortDirection.value = "desc";
+    sessionOrder.value = "cost";
   });
 
-  it("setSessionSort flips the direction when the same field is chosen again", () => {
-    setSessionSort("cost");
-    expect(sessionSortField.value).toBe("cost");
-    expect(sessionSortDirection.value).toBe("asc");
-    setSessionSort("cost");
-    expect(sessionSortDirection.value).toBe("desc");
+  it("setSessionOrder switches to the given order", () => {
+    setSessionOrder("recent");
+    expect(sessionOrder.value).toBe("recent");
+    setSessionOrder("cost");
+    expect(sessionOrder.value).toBe("cost");
   });
 
-  it("setSessionSort switches field and applies that field's default direction", () => {
-    setSessionSort("title");
-    expect(sessionSortField.value).toBe("title");
-    expect(sessionSortDirection.value).toBe("asc");
-
-    setSessionSort("duration");
-    expect(sessionSortField.value).toBe("duration");
-    expect(sessionSortDirection.value).toBe("desc");
-  });
-
-  it("sort state survives a rescan", async () => {
-    setSessionSort("title");
+  it("sessionOrder survives a rescan and a navigation", async () => {
+    setSessionOrder("recent");
+    openProject("proj-1");
     vi.mocked(scanDiscovery).mockResolvedValue(makeScanResult(0));
 
     await runScan();
 
-    expect(sessionSortField.value).toBe("title");
-    expect(sessionSortDirection.value).toBe("asc");
+    expect(sessionOrder.value).toBe("recent");
+    expect(page.value).toEqual({ kind: "project", projectKey: "proj-1" });
+
+    openStart();
+    setSessionOrder("cost");
   });
 });
 
@@ -386,6 +419,93 @@ describe("date range filter (S13 plan §4.7)", () => {
 
     expect(rangePreset.value).toBe("thisMonth");
     expect(activeRange.value).toEqual(rangeBefore);
+  });
+});
+
+describe("the clock and the period comparison (S16e plan §4.1, §4.2)", () => {
+  afterEach(() => {
+    clearRange();
+  });
+
+  it("the app starts on thisMonth", async () => {
+    vi.resetModules();
+    const fresh = await import("./app-state.js");
+    expect(fresh.rangePreset.value).toBe("thisMonth");
+  });
+
+  it("activeRange and periodComparison resolve against the same nowMs", () => {
+    // Both figures must MOVE when the clock moves: a test that only asserts
+    // `activeRange` moved and merely reads `periodComparison` cannot fail if
+    // the comparison stops reading `nowMs` at all. The fixture puts one
+    // request in December 2025 and one in January 2026, both at noon UTC
+    // (so no host offset moves either across a month boundary), which makes
+    // the comparison window's own cost differ between a January "now" and a
+    // February one.
+    const reportBefore = report.value;
+    const fullReportBefore = fullReport.value;
+    const sessions = [
+      makeFixtureSession("cmp-1", [
+        makeRequest({ timestamp: "2025-12-10T12:00:00.000Z", costMicroUsd: 100 }),
+        makeRequest({ timestamp: "2026-01-10T12:00:00.000Z", costMicroUsd: 200 }),
+      ]),
+    ];
+    report.value = makeReport(1);
+    fullReport.value = buildReport(sessions, [], { range: ALL_TIME });
+
+    setRangePreset("thisMonth");
+    nowMs.value = Date.UTC(2026, 0, 15, 12);
+    const januaryRange = activeRange.value;
+    const januaryComparison = periodComparison.value;
+
+    nowMs.value = Date.UTC(2026, 1, 15, 12);
+    const februaryRange = activeRange.value;
+    const februaryComparison = periodComparison.value;
+
+    expect(februaryRange).not.toEqual(januaryRange);
+    // January compares against 1-15 December 2025, February against
+    // 1-15 January 2026 — two different windows over the same sessions.
+    expect(januaryComparison?.previousCostMicroUsd).toBe(100);
+    expect(februaryComparison?.previousCostMicroUsd).toBe(200);
+    expect(februaryComparison?.toDay).not.toBe(januaryComparison?.toDay);
+
+    report.value = reportBefore;
+    fullReport.value = fullReportBefore;
+  });
+
+  it("setRangePreset re-reads the clock", () => {
+    nowMs.value = Date.UTC(2020, 0, 1);
+    setRangePreset("thisMonth");
+    expect(nowMs.value).not.toBe(Date.UTC(2020, 0, 1));
+  });
+
+  it("runScan refreshes nowMs and touches no UI signal", async () => {
+    vi.mocked(scanDiscovery).mockReset();
+    vi.mocked(scanDiscovery).mockResolvedValue(makeScanResult(0));
+    nowMs.value = Date.UTC(2020, 0, 1);
+    const pageBefore = page.value;
+    const reportTabBefore = reportTab.value;
+
+    await runScan();
+
+    expect(nowMs.value).not.toBe(Date.UTC(2020, 0, 1));
+    expect(page.value).toEqual(pageBefore);
+    expect(reportTab.value).toBe(reportTabBefore);
+  });
+
+  it("periodComparison is null for every preset but thisMonth", () => {
+    for (const preset of ["all", "lastMonth", "thisQuarter"] as const) {
+      setRangePreset(preset);
+      expect(periodComparison.value).toBeNull();
+    }
+    setRangePreset("thisMonth");
+  });
+
+  it("periodComparison is null while fullReport is null", () => {
+    setRangePreset("thisMonth");
+    const before = fullReport.value;
+    fullReport.value = null;
+    expect(periodComparison.value).toBeNull();
+    fullReport.value = before;
   });
 });
 

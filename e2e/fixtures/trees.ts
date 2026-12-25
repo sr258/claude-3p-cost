@@ -324,7 +324,6 @@ export const AURORA_UNTITLED_SESSION_ID = "bbbb2222";
 export const AURORA_MANIFEST_ACTIVITY_SESSION_ID = "cccc3333";
 
 export const AURORA_COST_DESC_ORDER = ["cccc3333", "bbbb2222", "dddd4444", "aaaa1111"] as const;
-export const AURORA_TITLE_ASC_ORDER = ["dddd4444", "cccc3333", "aaaa1111", "bbbb2222"] as const;
 export const AURORA_SESSION_ID_ASC_ORDER = [
   "aaaa1111",
   "bbbb2222",
@@ -819,6 +818,18 @@ const DATE_RANGE_WHOLE_SESSION_ID = "rng00003";
 export const DATE_RANGE_TOTAL_MARCH_USD = 150.0;
 /** Sum of every request across all three sessions, unfiltered. */
 export const DATE_RANGE_TOTAL_ALL_USD = 250.0;
+/**
+ * S16e `period.spec.ts`: "Dieser Monat" under a clock fixed to 2026-04-15 —
+ * the 04-05 (25.00) and 04-10 (75.00) requests, the whole of April (D13: the
+ * current month is never clamped to elapsed days).
+ */
+export const DATE_RANGE_TOTAL_APRIL_USD = 100.0;
+/**
+ * Same clock: 1–15 March contains only the 03-10 (100.00) request and
+ * excludes 03-20, so the comparison window's total equals the current
+ * month's — a fixed, zone-robust "unchanged" result (S16e plan §8.4 test 2).
+ */
+export const DATE_RANGE_TOTAL_MARCH_TO_15_USD = 100.0;
 
 const DATE_RANGE_PARTIAL_AUDIT = [
   '{"type":"system","subtype":"init","model":"claude-opus-5"}',
@@ -1098,5 +1109,101 @@ export const foldersTree: FakeTree = Object.freeze({
     [`${FOLDERS_PROFILE}/fapp0001/audit.jsonl`]: FOLDERS_APP_AUDIT,
     [`${FOLDERS_PROFILE}/fnas0001/audit.jsonl`]: FOLDERS_NAS_AUDIT,
   }),
+  hostEnvironment: HOST_ENVIRONMENT,
+});
+
+// ─── listsTree (S16e, e2e/lists.spec.ts) ────────────────────────────────
+// One project with nine sessions, so the eight-row cut and "show all" are
+// observable. Cost and recency are deliberately inverted (session 1 is the
+// cheapest and the most recent, session 2 is the costliest and the oldest),
+// so the cost-desc order and the recency order disagree on both which
+// session is hidden under the fold and which one is ninth -- switching the
+// order has to visibly reorder, not just relabel.
+const LISTS_ROOT = "C:/Users/e2e/AppData/Local/Claude-3p/local-agent-mode-sessions";
+const LISTS_PROFILE = `${LISTS_ROOT}/acct-1/profile-1`;
+export const LISTS_SPACE_ID = "space-lists";
+
+interface ListsSessionSpec {
+  readonly id: string;
+  readonly title: string;
+  readonly costUsd: number;
+  /** Day of the month (April 2026); higher = more recent. */
+  readonly activityDay: number;
+}
+
+const LISTS_SESSIONS: readonly ListsSessionSpec[] = [
+  { id: "lst00001", title: "Lists session 1", costUsd: 10.0, activityDay: 9 },
+  { id: "lst00002", title: "Lists session 2", costUsd: 90.0, activityDay: 1 },
+  { id: "lst00003", title: "Lists session 3", costUsd: 20.0, activityDay: 8 },
+  { id: "lst00004", title: "Lists session 4", costUsd: 80.0, activityDay: 2 },
+  { id: "lst00005", title: "Lists session 5", costUsd: 30.0, activityDay: 7 },
+  { id: "lst00006", title: "Lists session 6", costUsd: 70.0, activityDay: 3 },
+  { id: "lst00007", title: "Lists session 7", costUsd: 40.0, activityDay: 6 },
+  { id: "lst00008", title: "Lists session 8", costUsd: 60.0, activityDay: 4 },
+  { id: "lst00009", title: "Lists session 9", costUsd: 50.0, activityDay: 5 },
+] as const;
+
+/** First eight sessions in cost-desc order (session 1, cheapest, is ninth). */
+export const LISTS_COST_DESC_ORDER = [
+  "lst00002",
+  "lst00004",
+  "lst00006",
+  "lst00008",
+  "lst00009",
+  "lst00007",
+  "lst00005",
+  "lst00003",
+  "lst00001",
+] as const;
+
+/** First eight sessions in recency-desc order (session 2, oldest, is ninth). */
+export const LISTS_RECENT_DESC_ORDER = [
+  "lst00001",
+  "lst00003",
+  "lst00005",
+  "lst00007",
+  "lst00009",
+  "lst00008",
+  "lst00006",
+  "lst00004",
+  "lst00002",
+] as const;
+
+function listsAudit(spec: ListsSessionSpec): string {
+  return [
+    '{"type":"system","subtype":"init","model":"claude-sonnet-5"}',
+    '{"type":"command_lifecycle","state":"queued"}',
+    '{"type":"command_lifecycle","state":"started"}',
+    resultLine({
+      timestamp: `2026-04-${String(spec.activityDay).padStart(2, "0")}T09:00:00.000Z`,
+      totalCostUsd: spec.costUsd,
+      durationMs: 5_000,
+      durationApiMs: 4_500,
+      numTurns: 1,
+      sessionId: `${spec.id}-full-uuid`,
+    }),
+    '{"type":"command_lifecycle","state":"completed"}',
+    "",
+  ].join("\n");
+}
+
+const LISTS_FILES: Record<string, string> = {
+  [`${LISTS_PROFILE}/spaces.json`]: JSON.stringify([{ id: LISTS_SPACE_ID, name: "Lists Team" }]),
+};
+for (const spec of LISTS_SESSIONS) {
+  LISTS_FILES[`${LISTS_PROFILE}/local_${spec.id}-manifest-uuid.json`] = JSON.stringify({
+    title: spec.title,
+    spaceId: LISTS_SPACE_ID,
+    model: "claude-sonnet-5",
+    lastActivityAt: Date.parse(
+      `2026-04-${String(spec.activityDay).padStart(2, "0")}T09:00:00.000Z`,
+    ),
+  });
+  LISTS_FILES[`${LISTS_PROFILE}/${spec.id}/audit.jsonl`] = listsAudit(spec);
+}
+
+export const listsTree: FakeTree = Object.freeze({
+  directories: Object.freeze([]),
+  files: Object.freeze(LISTS_FILES),
   hostEnvironment: HOST_ENVIRONMENT,
 });

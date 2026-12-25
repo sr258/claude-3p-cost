@@ -36,11 +36,12 @@ test("rows are in cost-descending order", async ({ page }) => {
   expect(keys).toEqual(EXPECTED_GROUP_ORDER);
 });
 
-test("the total row matches the fixture total", async ({ page }) => {
+test("the headline cost matches the fixture total", async ({ page }) => {
   await gotoApp(page, { tree: overviewTree, locale: "en" });
 
-  const totalRow = page.getByTestId("total-row");
-  await expect(totalRow.getByTestId("cell-cost")).toHaveText(
+  // S16e US-2.1: the project list carries no total row any more — the
+  // headline is where the total lives.
+  await expect(page.getByTestId("headline-cost")).toContainText(
     formatCurrency("en", OVERVIEW_TOTAL_USD),
   );
 });
@@ -90,19 +91,6 @@ test("the first group row is attached within 2 seconds of navigation", async ({ 
 
   const elapsedMs = Date.now() - start;
   expect(elapsedMs).toBeLessThan(2000);
-});
-
-test("the headline total matches the table's footer total", async ({ page }) => {
-  await gotoApp(page, { tree: overviewTree, locale: "en" });
-
-  const headlineCost = page.getByTestId("headline-cost");
-  const footerCost = page.getByTestId("total-row").getByTestId("cell-cost");
-  // `toContainText`, not `toHaveText`: the headline carries a
-  // visually-hidden accessible label ahead of the figure (`textContent`
-  // includes it even though it renders no visible text), so the real claim
-  // is that the same currency text is IN there, not that the two elements'
-  // full text content is identical.
-  await expect(headlineCost).toContainText(await footerCost.innerText());
 });
 
 // S16c: the per-row scope select is gone (the page is the scope now — see

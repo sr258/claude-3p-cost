@@ -34,6 +34,7 @@ vi.mock("./services/scan.js", () => ({
 
 import { App } from "./app.js";
 import { t, tNumber } from "./i18n/index.js";
+import { translate } from "./i18n/translate.js";
 import { ALL_TIME, type DateRange } from "./model/date-range.js";
 import { EMPTY_MODEL_BREAKDOWN, EMPTY_TOTALS } from "./model/totals.js";
 import type { GroupRow, Report, SessionRow } from "./model/report-types.js";
@@ -331,9 +332,79 @@ describe("App — routing (S16c)", () => {
     });
     renderDone();
     expect(screen.getByTestId("page-heading")).toBeTruthy();
-    expect(screen.getByTestId("context-bar")).toBeTruthy();
+    expect(screen.getByTestId("period-menu")).toBeTruthy();
     expect(screen.getByTestId("page-empty-period")).toBeTruthy();
     expect(screen.queryByTestId("headline-cost")).toBeNull();
+  });
+
+  // S16e review: the sentence used `rangeLabel` (a day span) while the app
+  // bar's button used `periodButtonLabel` (the month name), so one empty
+  // page named the same period two different ways. The claim is now a
+  // cross-check between two live DOM nodes, not a re-derivation of either.
+  it("the empty-period sentence names the period exactly as the menu button does", () => {
+    for (const preset of ["thisMonth", "lastMonth", "thisQuarter"] as const) {
+      appState.setRangePreset(preset);
+      appState.report.value = makeReport({
+        projectGroups: [],
+        sessions: [],
+        range: appState.activeRange.value,
+        excluded: { sessions: 1, requests: 1, costMicroUsd: 0, undatedRequests: 0 },
+      });
+      const { unmount } = renderDone();
+      const buttonText = screen.getByTestId("period-button").textContent ?? "";
+      expect(buttonText.length).toBeGreaterThan(0);
+      expect(screen.getByTestId("page-empty-period").textContent).toContain(buttonText);
+      unmount();
+    }
+  });
+
+  it("the German empty-period sentence stays grammatical for a bare preset name", () => {
+    // "Für Dieses Quartal sind keine Kosten erfasst" is what splicing the
+    // button's own label into the old sentence produced; the catalogue
+    // quotes the period instead, which is grammatical for every label the
+    // button can show.
+    appState.locale.value = "de";
+    appState.setRangePreset("thisQuarter");
+    appState.report.value = makeReport({
+      projectGroups: [],
+      sessions: [],
+      range: appState.activeRange.value,
+      excluded: { sessions: 1, requests: 1, costMicroUsd: 0, undatedRequests: 0 },
+    });
+    renderDone();
+    const quarter = translate("de", "range.thisQuarter");
+    const sentence = screen.getByTestId("page-empty-period").textContent ?? "";
+    expect(sentence).toContain(quarter);
+    expect(sentence).not.toContain(`Für ${quarter}`);
+  });
+
+  it("the empty-period button clears the range and moves focus to the heading", async () => {
+    const bounded: DateRange = { fromMs: Date.UTC(2026, 0, 1), toMs: Date.UTC(2026, 1, 1) };
+    appState.report.value = makeReport({
+      projectGroups: [],
+      sessions: [],
+      range: bounded,
+      excluded: { sessions: 1, requests: 1, costMicroUsd: 0, undatedRequests: 0 },
+    });
+    renderDone();
+    expect(screen.getByTestId("page-empty-period")).toBeTruthy();
+
+    screen.getByTestId("empty-period-clear").click();
+    expect(appState.rangePreset.value).toBe("all");
+
+    // `clearRange()`'s `rebuildReport()` is a no-op without a real scan
+    // (`scanInput` is null in this unit test, which never calls `runScan`);
+    // simulate what a real rescan would land on, the same transition the
+    // empty-period button exists for.
+    act(() => {
+      appState.report.value = makeReport({ range: ALL_TIME });
+    });
+
+    // Retrying, not a same-tick read (LEARNINGS: `render` is act-wrapped, a
+    // click is not) — the button itself unmounts with the branch.
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByTestId("page-heading"));
+    });
   });
 
   it("an empty bounded period shows the missing state on a project page and on a session page", () => {

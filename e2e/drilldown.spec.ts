@@ -3,7 +3,7 @@
  * NFR-11). A project row opens its own page instead of expanding (D4), so
  * "two projects open at once" and "collapsing" no longer exist — one
  * project is one page. Every assertion is on `data-testid`,
- * `data-session-id`, `data-group-key`, `aria-sort`, or a value derived from
+ * `data-session-id`, `data-group-key`, or a value derived from
  * the catalogue — never on a quoted English string (LEARNINGS: a quoted
  * English string in an end-to-end assertion is the translated-text trap in
  * its easiest disguise).
@@ -14,7 +14,6 @@ import {
   AURORA_ARCHIVED_SESSION_ID,
   AURORA_COST_DESC_ORDER,
   AURORA_SPACE_ID,
-  AURORA_TITLE_ASC_ORDER,
   drilldownTree,
 } from "./fixtures/trees.js";
 
@@ -64,23 +63,6 @@ test("a mouse click on a row's cost cell opens the page", async ({ page }) => {
   await clickCentre(firstRow.getByTestId("cell-cost"));
   await expect(page.getByTestId("back-link")).toBeVisible();
   await expect(page.getByTestId("page-heading")).toBeVisible();
-});
-
-test("sorting by title ascending reorders the session rows", async ({ page }) => {
-  await gotoApp(page, { tree: drilldownTree, locale: "en" });
-
-  const groupRow = page.locator(`[data-testid="group-row"][data-group-key="${AURORA_SPACE_ID}"]`);
-  await groupRow.getByTestId("group-open").click();
-
-  await page.getByTestId("sort-title").first().click();
-
-  const ids = await page
-    .getByTestId("session-row")
-    .evaluateAll((rows) => rows.map((r) => r.getAttribute("data-session-id")));
-  expect(ids).toEqual(AURORA_TITLE_ASC_ORDER);
-
-  const titleHeader = page.getByTestId("sort-title").first().locator("xpath=ancestor::th[1]");
-  await expect(titleHeader).toHaveAttribute("aria-sort", "ascending");
 });
 
 test("an archived session carries the archived badge", async ({ page }) => {

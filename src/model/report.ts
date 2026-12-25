@@ -345,16 +345,18 @@ export function findSession(sessions: readonly SessionRow[], sessionId: string):
 }
 
 export type SortDirection = "asc" | "desc";
-export type RowSortField = "cost" | "requests" | "duration" | "lastActivity";
+/**
+ * S16e plan §4.3/§9: "requests" and "duration" withdrawn with US-2.2's
+ * two-order reduction — there is no other sort order. "title" withdrawn the
+ * same way (below); the nulls-last × direction-sign case for `lastActivity`
+ * is the one property from the wider sort that survives.
+ */
+export type RowSortField = "cost" | "lastActivity";
 
 function fieldValue(field: RowSortField, totals: CostTotals): number {
   switch (field) {
     case "cost":
       return totals.costMicroUsd;
-    case "requests":
-      return totals.requests;
-    case "duration":
-      return totals.durationMs;
     case "lastActivity":
       return 0; // unreachable: comparePrimary handles it before calling here
   }
@@ -391,16 +393,13 @@ function comparePrimary(
   return sign * (fieldValue(field, aTotals) - fieldValue(field, bTotals));
 }
 
-export type SessionSortField = RowSortField | "title";
-export type TextComparator = (a: string, b: string) => number;
-
-export interface SessionSortOptions {
-  /**
-   * Defaults to code-unit order. NEVER call localeCompare in this module
-   * (LEARNINGS): the UI injects an Intl.Collator bound to the active locale.
-   */
-  readonly compareText?: TextComparator;
-}
+/**
+ * S16e plan §4.3/§9: "title" withdrawn with US-2.2's two-order reduction —
+ * `SessionSortField` is now exactly `RowSortField`, so the text-comparator
+ * injection (`TextComparator`/`SessionSortOptions`/`defaultCompareText`/
+ * `compareEmptyTitleLast`) that only "title" ever used goes with it.
+ */
+export type SessionSortField = RowSortField;
 
 /**
  * The manifest's lastActivityAt, falling back to the last result timestamp.
@@ -412,48 +411,20 @@ export function sessionLastActivity(row: SessionRow): number | null {
   return row.lastActivityAt ?? parseTimestamp(row.lastTimestamp);
 }
 
-function defaultCompareText(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
-}
-
-/**
- * An empty title sorts LAST in both directions — exactly the `lastActivity`
- * null rule above, and for the same reason: the null/empty verdict is NOT
- * multiplied by the direction sign (LEARNINGS — the nulls-last-times-
- * direction-sign trap). Returns `null` when neither title is empty, so the
- * ordinary signed text comparison applies.
- */
-function compareEmptyTitleLast(a: string, b: string): number | null {
-  const aEmpty = a === "";
-  const bEmpty = b === "";
-  if (aEmpty && bEmpty) return 0;
-  if (aEmpty) return 1;
-  if (bEmpty) return -1;
-  return null;
-}
-
 export function compareSessionRows(
   field: SessionSortField,
   direction: SortDirection,
-  options?: SessionSortOptions,
 ): (a: SessionRow, b: SessionRow) => number {
   const sign = direction === "asc" ? 1 : -1;
-  const compareText = options?.compareText ?? defaultCompareText;
   return (a, b) => {
-    let primary: number;
-    if (field === "title") {
-      const nulls = compareEmptyTitleLast(a.title, b.title);
-      primary = nulls !== null ? nulls : sign * compareText(a.title, b.title);
-    } else {
-      primary = comparePrimary(
-        field,
-        sign,
-        sessionLastActivity(a),
-        sessionLastActivity(b),
-        a.totals,
-        b.totals,
-      );
-    }
+    const primary = comparePrimary(
+      field,
+      sign,
+      sessionLastActivity(a),
+      sessionLastActivity(b),
+      a.totals,
+      b.totals,
+    );
     if (primary !== 0) {
       return primary;
     }

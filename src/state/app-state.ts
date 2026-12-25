@@ -18,9 +18,12 @@
  * is gone (S16d): prices are a section of settings. There is no
  * grouping, expansion or per-row scope state at all: the page IS the scope.
  * `reportTab` is the one tab signal left (list vs models), reset by
- * `openStart`/`openProject` including the back links. The period, the sort
- * order and the trend granularity survive both navigation and a rescan;
- * `runScan()` still touches none of them.
+ * `openStart`/`openProject` including the back links. The period and the
+ * session order (S16e plan §4.3, replacing the five-field sort and the
+ * trend granularity) survive both navigation and a rescan; `showAllSessions`
+ * survives a return from a session page but not a trip through the start
+ * page (`openProject`'s same-key rule, below); `runScan()` touches none of
+ * them.
  */
 import { computed, effect, signal } from "@preact/signals";
 import { detectLocale } from "../i18n/detect.js";
@@ -35,9 +38,9 @@ import {
 } from "../model/date-range.js";
 import type { Problem } from "../model/problems.js";
 import type { Report } from "../model/report-types.js";
-import { buildReport, type SessionSortField, type SortDirection } from "../model/report.js";
+import { buildReport } from "../model/report.js";
 import type { ResolvedSession } from "../model/project-types.js";
-import type { Granularity } from "../model/trend.js";
+import { buildPeriodComparison, type PeriodComparison } from "../model/period-comparison.js";
 import { DEFAULT_PRICE_FALLBACK, DEFAULT_PRICES } from "../model/default-prices.js";
 import {
   buildPriceRows,
@@ -132,7 +135,26 @@ export const fullReport = signal<Report | null>(null);
  */
 let scanInput: { sessions: readonly ResolvedSession[]; problems: readonly Problem[] } | null = null;
 
-export const rangePreset = signal<RangePresetId>("all"); // Q13: "Alles" on start
+/**
+ * S16e plan §4.1: the one clock reading the whole app resolves "now"
+ * against. An explicit signal rather than a bare `Date.now()` call inside
+ * `activeRange` (a `computed`) is what makes a refresh real — `Date.now()`
+ * read inside a computed is not a dependency, so the resolved range would be
+ * frozen at whatever the first read saw. Refreshed in exactly three places:
+ * module init (this initialiser), the top of `runScan()`, and
+ * `setRangePreset()` — never on a render, never on `setCustomDays`, never on
+ * a timer. An app left open past the end of a month keeps the old month
+ * until the next scan or the next preset choice; that is deliberate (a
+ * ticking clock would rebuild the report under the user's eyes at
+ * midnight).
+ */
+export const nowMs = signal<number>(Date.now());
+
+export function refreshNow(): void {
+  nowMs.value = Date.now();
+}
+
+export const rangePreset = signal<RangePresetId>("thisMonth"); // S16e D-decision: "Dieser Monat" on start
 export const customFromDay = signal<string | null>(null);
 export const customToDay = signal<string | null>(null);
 
@@ -148,7 +170,7 @@ function resolveCurrentRange(): DateRange {
   if (rangePreset.value === "custom") {
     return rangeFromDayStrings(customFromDay.value, customToDay.value, localZoneOffset);
   }
-  return resolvePreset(rangePreset.value, Date.now(), localZoneOffset);
+  return resolvePreset(rangePreset.value, nowMs.value, localZoneOffset);
 }
 
 /** True while the custom from/to pair is invalid (Q15) — "from" after "to". */
@@ -176,9 +198,26 @@ function rebuildReport(): void {
 }
 
 export function setRangePreset(id: RangePresetId): void {
+  refreshNow(); // Choosing a preset is the user asking what "this month" is NOW.
   rangePreset.value = id;
   rebuildReport();
 }
+
+/**
+ * S16e plan §4.2: null unless the active preset is "thisMonth" AND both a
+ * report and a `fullReport` exist. `fullReport.value === null` means no
+ * comparison line — never a second scan, never a second `Report` built here.
+ */
+export const periodComparison = computed<PeriodComparison | null>(() =>
+  rangePreset.value !== "thisMonth" || fullReport.value === null || report.value === null
+    ? null
+    : buildPeriodComparison(
+        report.value.totals.costMicroUsd,
+        fullReport.value.sessions,
+        nowMs.value,
+        localZoneOffset,
+      ),
+);
 
 export function setCustomDays(from: string | null, to: string | null): void {
   customFromDay.value = from;
@@ -216,11 +255,13 @@ function invalidateFileSystemCache(): void {
 
 /**
  * Never touches `page`, `reportTab`, `rangePreset` / `customFromDay` /
- * `customToDay` / `sessionSortField` / `sessionSortDirection` /
- * `trendGranularity` — that is what makes the active location, tab, period,
- * sort and trend granularity survive a rescan (S16c plan §3.1).
+ * `customToDay` / `sessionOrder` / `showAllSessions` — that is what makes
+ * the active location, tab, period and session order survive a rescan
+ * (S16c plan §3.1, S16e plan §4.3). Gains exactly one line over that
+ * invariant: `refreshNow()` (S16e plan §4.1), which touches `nowMs` only.
  */
 export async function runScan(): Promise<void> {
+  refreshNow();
   scanState.value = "scanning";
   try {
     const fs = await getFileSystem();
@@ -274,39 +315,28 @@ export function removeManualRoot(path: string): void {
   void runScan();
 }
 
-/** Each field's own default direction when it becomes newly active (plan §2 Q3). */
-const DEFAULT_SORT_DIRECTION: Record<SessionSortField, SortDirection> = {
-  cost: "desc",
-  requests: "desc",
-  duration: "desc",
-  lastActivity: "desc",
-  title: "asc",
-};
+/**
+ * US-2.2's two session orders (S16e plan §4.3, replacing the five-field,
+ * two-direction `sessionSortField`/`sessionSortDirection`/`setSessionSort`).
+ * "cost" is priciest-first, "recent" is newest-first — both always
+ * descending, so there is no direction signal any more.
+ */
+export type SessionOrder = "cost" | "recent";
 
-export const sessionSortField = signal<SessionSortField>("cost");
-export const sessionSortDirection = signal<SortDirection>("desc");
+export const sessionOrder = signal<SessionOrder>("cost");
 
-/** Same field -> flip direction. New field -> that field's default direction (plan §2 Q3). */
-export function setSessionSort(field: SessionSortField): void {
-  if (sessionSortField.value === field) {
-    sessionSortDirection.value = sessionSortDirection.value === "asc" ? "desc" : "asc";
-  } else {
-    sessionSortField.value = field;
-    sessionSortDirection.value = DEFAULT_SORT_DIRECTION[field];
-  }
+export function setSessionOrder(next: SessionOrder): void {
+  sessionOrder.value = next;
 }
 
 /**
- * US-5.2's trend controls (S14 plan §2 Q3, Q9). Signals only — nothing is
- * written to localStorage; persistence belongs to the settings screen
- * (S15+/S21), exactly as with the date range. Not touched by `runScan()`, so
- * it survives a rescan.
+ * S16e plan §4.3: whether a project page's session list shows more than the
+ * first eight. Reset to `false` by `openProject` when the key differs from
+ * the page already open (a genuinely different project starts collapsed),
+ * left alone when it is the same key (returning from a session page keeps
+ * the list expanded), and reset unconditionally by `openStart`.
  */
-export const trendGranularity = signal<Granularity>("month"); // Q3: month by default
-
-export function setTrendGranularity(next: Granularity): void {
-  trendGranularity.value = next;
-}
+export const showAllSessions = signal<boolean>(false);
 
 /**
  * S16c §3.1 (S16d §4.3): `page` is a LOCATION, not a tab strip over one
@@ -360,12 +390,34 @@ export function setReportTab(next: ReportTab): void {
  * backward from a session page (D6) — a session row is only reachable from
  * the list tab, so the tab being reset is the tab the user left anyway.
  */
+/** The project key of a project or session page; null for start and settings. */
+function projectKeyOfPage(p: Page): string | null {
+  switch (p.kind) {
+    case "project":
+    case "session":
+      return p.projectKey;
+    case "start":
+    case "settings":
+      return null;
+  }
+}
+
 export function openStart(): void {
   page.value = { kind: "start" };
   reportTab.value = "list";
+  showAllSessions.value = false;
 }
 
+/**
+ * S16e plan §4.3: `showAllSessions` is reset only when the project key
+ * actually changes — the session page's back link also calls this, so an
+ * unconditional reset would collapse the list on the way back from the
+ * twentieth session.
+ */
 export function openProject(projectKey: string): void {
+  if (projectKeyOfPage(page.value) !== projectKey) {
+    showAllSessions.value = false;
+  }
   page.value = { kind: "project", projectKey };
   reportTab.value = "list";
 }

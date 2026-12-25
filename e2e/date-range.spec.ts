@@ -8,7 +8,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { formatCurrency, formatDate } from "../src/i18n/format.js";
 import { translate, translatePlural } from "../src/i18n/translate.js";
-import { gotoApp } from "./support/app.js";
+import { choosePeriodPreset, fillCustomPeriod, gotoApp } from "./support/app.js";
 import {
   DATE_RANGE_DROPPED_SESSION_ID,
   DATE_RANGE_PARTIAL_SESSION_ID,
@@ -27,12 +27,8 @@ const MARCH_FROM_DISPLAY_INSTANT = Date.UTC(2026, 2, 1, 12);
 const MARCH_TO_DISPLAY_INSTANT = Date.UTC(2026, 2, 31, 12);
 
 async function applyMarchCustomRange(page: Page): Promise<void> {
-  await page.locator('[data-testid="range-preset"][data-preset="custom"]').click();
-  await page.getByTestId("range-from").fill(MARCH_FROM);
-  await page.getByTestId("range-to").fill(MARCH_TO);
-  // Blurring forces a "change" event on browsers that only fire it on blur —
-  // the component applies on change, not on input (Q16).
-  await page.getByTestId("range-to").press("Tab");
+  await choosePeriodPreset(page, "custom");
+  await fillCustomPeriod(page, MARCH_FROM, MARCH_TO);
 }
 
 // S16c: a project row opens its own page instead of expanding in place.
@@ -49,13 +45,13 @@ test("a custom range lowers the total and marks the straddling session as partia
 }) => {
   await gotoApp(page, { tree: dateRangeTree, locale: "en" });
 
-  await expect(page.getByTestId("total-row").getByTestId("cell-cost")).toHaveText(
+  await expect(page.getByTestId("headline-cost")).toContainText(
     formatCurrency("en", DATE_RANGE_TOTAL_ALL_USD),
   );
 
   await applyMarchCustomRange(page);
 
-  await expect(page.getByTestId("total-row").getByTestId("cell-cost")).toHaveText(
+  await expect(page.getByTestId("headline-cost")).toContainText(
     formatCurrency("en", DATE_RANGE_TOTAL_MARCH_USD),
   );
 
@@ -89,17 +85,17 @@ test("a session outside the range disappears from the overview and the headline 
 test("clearing back to Alles restores the unfiltered total", async ({ page }) => {
   await gotoApp(page, { tree: dateRangeTree, locale: "en" });
   await applyMarchCustomRange(page);
-  await expect(page.getByTestId("total-row").getByTestId("cell-cost")).toHaveText(
+  await expect(page.getByTestId("headline-cost")).toContainText(
     formatCurrency("en", DATE_RANGE_TOTAL_MARCH_USD),
   );
 
-  await page.locator('[data-testid="range-preset"][data-preset="all"]').click();
+  await choosePeriodPreset(page, "all");
 
-  await expect(page.getByTestId("total-row").getByTestId("cell-cost")).toHaveText(
+  await expect(page.getByTestId("headline-cost")).toContainText(
     formatCurrency("en", DATE_RANGE_TOTAL_ALL_USD),
   );
-  // All-time omits the period slot entirely (`rangeLabel` returns null).
-  await expect(page.getByTestId("headline-period")).toHaveCount(0);
+  // All-time names itself on the period button (D12).
+  await expect(page.getByTestId("period-button")).toHaveText(translate("en", "range.all"));
 });
 
 test("the active period label comes from the catalogue in both locales", async ({ page }) => {
@@ -111,11 +107,11 @@ test("the active period label comes from the catalogue in both locales", async (
 
   await gotoApp(page, { tree: dateRangeTree, locale: "de" });
   await applyMarchCustomRange(page);
-  await expect(page.getByTestId("headline-period")).toHaveText(expectedPeriod("de"));
+  await expect(page.getByTestId("period-button")).toHaveText(expectedPeriod("de"));
 
   await gotoApp(page, { tree: dateRangeTree, locale: "en" });
   await applyMarchCustomRange(page);
-  await expect(page.getByTestId("headline-period")).toHaveText(expectedPeriod("en"));
+  await expect(page.getByTestId("period-button")).toHaveText(expectedPeriod("en"));
 });
 
 test("the Dieser Monat preset resolves against a fixed clock", async ({ page }) => {
@@ -123,13 +119,15 @@ test("the Dieser Monat preset resolves against a fixed clock", async ({ page }) 
   // suite happens to run (LEARNINGS: build the test so the wrong
   // implementation gives a different answer -- a real clock would pass today
   // and fail in a different month).
-  await page.clock.install({ time: new Date("2026-03-15T12:00:00.000Z") });
+  await gotoApp(page, {
+    tree: dateRangeTree,
+    locale: "en",
+    now: "2026-03-15T12:00:00.000Z",
+  });
 
-  await gotoApp(page, { tree: dateRangeTree, locale: "en" });
+  await choosePeriodPreset(page, "thisMonth");
 
-  await page.locator('[data-testid="range-preset"][data-preset="thisMonth"]').click();
-
-  await expect(page.getByTestId("total-row").getByTestId("cell-cost")).toHaveText(
+  await expect(page.getByTestId("headline-cost")).toContainText(
     formatCurrency("en", DATE_RANGE_TOTAL_MARCH_USD),
   );
 });

@@ -9,7 +9,7 @@
  * (LEARNINGS: the translated-text trap in its easiest disguise).
  */
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { gotoApp } from "./support/app.js";
+import { choosePeriodPreset, fillCustomPeriod, gotoApp } from "./support/app.js";
 import {
   FOLDERS_APP_FOLDER_BASENAME,
   FOLDERS_APP_FOLDER_TITLE,
@@ -46,10 +46,8 @@ async function isTopmostAtCentre(locator: Locator): Promise<boolean> {
 }
 
 async function applyMarchCustomRange(page: Page): Promise<void> {
-  await page.locator('[data-testid="range-preset"][data-preset="custom"]').click();
-  await page.getByTestId("range-from").fill(FOLDERS_MARCH_FROM);
-  await page.getByTestId("range-to").fill(FOLDERS_MARCH_TO);
-  await page.getByTestId("range-to").press("Tab");
+  await choosePeriodPreset(page, "custom");
+  await fillCustomPeriod(page, FOLDERS_MARCH_FROM, FOLDERS_MARCH_TO);
 }
 
 test("a session on the no-project page names its folder as a basename", async ({ page }) => {

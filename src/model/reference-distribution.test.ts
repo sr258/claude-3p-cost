@@ -18,6 +18,9 @@ import { buildReport } from "./report.js";
 import { mergeSpaceIndexes, parseSpacesBytes } from "./spaces.js";
 import type { ParsedManifest } from "./project-types.js";
 import { recomputeSessions } from "./recompute.js";
+import { ALL_TIME } from "./date-range.js";
+import { utcOffset } from "./time-buckets.js";
+import { buildChartSeries } from "./trend.js";
 
 const repoRoot = process.cwd();
 const dir = process.env.CLAUDE3P_REFERENCE_DIR ?? join(repoRoot, "reference-material");
@@ -166,5 +169,19 @@ describe.skipIf(!existsSync(dir))("reference distribution", () => {
     // that actually exercises `findSession`'s "ambiguous" branch).
     const sessionIds = report.sessions.map((s) => s.sessionId);
     expect(new Set(sessionIds).size).toBe(sessionIds.length);
+
+    // S16e plan §8.5: "Alles" shows 1,413.59 USD through the CHART, not only
+    // through `report.totals`. The reference tree spans 2026-08-03 to
+    // 2026-09-14 (43 days), so the chart picks "day" granularity and draws
+    // 43 points. An exact integer identity — never "within a rounding
+    // error" (LEARNINGS) — proves the chart neither invents nor loses money
+    // under "Alles".
+    const chartSeries = buildChartSeries(report.sessions, utcOffset, ALL_TIME);
+    expect(chartSeries.granularity).toBe("day");
+    expect(chartSeries.points).toHaveLength(43);
+    const chartSum =
+      chartSeries.points.reduce((sum, p) => sum + p.costMicroUsd, 0) +
+      chartSeries.undated.costMicroUsd;
+    expect(chartSum).toBe(1_413_585_188);
   });
 });
