@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { rootCandidates, type HostEnvironment } from "./discovery-paths.js";
+import { rootCandidates, rootDisplayLabel, type HostEnvironment } from "./discovery-paths.js";
 
 const WINDOWS_ENV: HostEnvironment = {
   platform: "windows",
@@ -61,5 +61,40 @@ describe("rootCandidates", () => {
   it("omits the macOS candidate on a non-macOS platform", () => {
     const candidates = rootCandidates(WINDOWS_ENV);
     expect(candidates.some((c) => c.label.startsWith("~"))).toBe(false);
+  });
+});
+
+/**
+ * NFR-6. A MANUAL candidate's `label` IS its absolute path
+ * (`filesystem-tauri.ts`'s `rootCandidates`, `folder-picker.ts`), unlike an
+ * auto candidate's unexpanded pattern string — so the two origins must give
+ * different answers for the same input, or the helper is doing nothing.
+ */
+describe("rootDisplayLabel", () => {
+  it("reduces a manual candidate to its basename", () => {
+    expect(
+      rootDisplayLabel({
+        path: "/invented/backup/sessions-archive",
+        label: "/invented/backup/sessions-archive",
+        origin: "manual",
+      }),
+    ).toBe("sessions-archive");
+  });
+
+  it("keeps an auto candidate's unexpanded label verbatim", () => {
+    expect(
+      rootDisplayLabel({
+        path: "C:\\Users\\jane\\AppData\\Roaming\\Claude\\claude-code-sessions",
+        label: "%APPDATA%\\Claude\\claude-code-sessions",
+        origin: "auto",
+      }),
+    ).toBe("%APPDATA%\\Claude\\claude-code-sessions");
+  });
+
+  it("the two origins disagree on one and the same candidate", () => {
+    const path = "/invented/backup/sessions-archive";
+    expect(rootDisplayLabel({ path, label: path, origin: "manual" })).not.toBe(
+      rootDisplayLabel({ path, label: path, origin: "auto" }),
+    );
   });
 });

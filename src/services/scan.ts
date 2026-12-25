@@ -32,7 +32,10 @@ export interface ScanResult {
   readonly report: Report;
   /** Retained so a filter change rebuilds without re-reading a file (S13 plan §2 Q1). */
   readonly sessions: readonly ResolvedSession[];
+  /** At most MAX_PROBLEMS_PER_SCOPE. */
   readonly problems: readonly Problem[];
+  /** S16d D18: the collector's UNCAPPED count — the true total, never `problems.length`. */
+  readonly problemCount: number;
 }
 
 const DEFAULT_PARTIAL_INTERVAL_MS = 250;
@@ -131,5 +134,6 @@ export async function scanDiscovery(
     report: buildReport(resolved, problems.problems, { zone, range }),
     sessions: Object.freeze([...resolved]),
     problems: problems.problems,
+    problemCount: problems.count,
   };
 }

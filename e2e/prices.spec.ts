@@ -17,7 +17,9 @@ import { overviewTree } from "./fixtures/trees.js";
 
 async function gotoPrices(page: Page, locale: "de" | "en" = "en"): Promise<void> {
   await gotoApp(page, { tree: overviewTree, locale });
-  await page.getByTestId("nav-prices").click();
+  await page.getByTestId("app-bar-settings").click();
+  await page.getByTestId("settings-page").waitFor();
+  await page.getByTestId("own-prices-switch").check();
   await page.getByTestId("price-table-editor").waitFor();
 }
 
@@ -33,7 +35,7 @@ test("edits a price, reloads, and the value persists", async ({ page }) => {
   // e2e convention already used elsewhere in this harness).
   await page.reload();
   await page.getByTestId("app-shell").waitFor();
-  await page.getByTestId("nav-prices").click();
+  await page.getByTestId("app-bar-settings").click();
   await page.getByTestId("price-table-editor").waitFor();
 
   const reloadedInput = page.getByTestId("price-input-claude-opus-5-input");
@@ -123,7 +125,9 @@ test("exports JSON to the save sink and the file content round-trips", async ({ 
   expect(parsed.prices["claude-opus-5"]).toBeDefined();
 });
 
-test("imports JSON from the sink and the table updates", async ({ page }) => {
+test("imports JSON from the sink, the cacheWrite5m keys are ignored, and the table updates", async ({
+  page,
+}) => {
   await gotoPrices(page);
 
   const importDoc = JSON.stringify({
@@ -156,6 +160,9 @@ test("imports JSON from the sink and the table updates", async ({ page }) => {
   await page.getByTestId("price-import").click();
   await page.getByTestId("price-confirm-import-yes").click();
 
+  // The document's cacheWrite5m keys are silently ignored, not rejected —
+  // the import succeeds and the four editable fields land normally.
+  await expect(page.getByTestId("price-table-editor")).toBeVisible();
   await expect(page.getByTestId("price-input-claude-opus-5-input")).toHaveValue("7.5");
   await expect(page.getByTestId("price-input-claude-opus-5-input")).toHaveAttribute(
     "data-edited",
@@ -206,6 +213,7 @@ test("runs the price editor in German", async ({ page }) => {
   await gotoPrices(page, "de");
 
   await expect(page.getByTestId("price-table-editor")).toBeVisible();
-  await expect(page.getByTestId("nav-prices")).toHaveText(translate("de", "nav.prices"));
+  await expect(page.getByTestId("settings-page")).toBeVisible();
+  await expect(page.getByTestId("page-heading")).toHaveText(translate("de", "settings.heading"));
   await expect(page.getByTestId("price-reset-all")).toHaveText(translate("de", "prices.resetAll"));
 });

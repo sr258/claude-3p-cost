@@ -51,7 +51,7 @@ export function HeadlineTotal(props: HeadlineTotalProps) {
       </p>
       <p class="headline-total__meta" data-testid="headline-meta">
         {scopeLabel !== null && <span>{scopeLabel}</span>}
-        {periodLabel !== null && <span>{periodLabel}</span>}
+        {periodLabel !== null && <span data-testid="headline-period">{periodLabel}</span>}
         {sessionCount !== null && (
           <span data-testid="headline-sessions">{tPlural("scan.sessionCount", sessionCount)}</span>
         )}

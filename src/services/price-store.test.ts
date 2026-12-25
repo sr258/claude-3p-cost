@@ -39,6 +39,23 @@ describe("loadPriceOverrides", () => {
     expect(overrides.get("model-a")?.has("input")).toBe(true);
     expect(overrides.get("model-a")?.get("output")).toBe(25_000_000);
   });
+
+  it("a stored row holding only cacheWrite5m loads as no override at all (D2 x D7)", () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ "model-a": { cacheWrite5m: 1_000_000 } }));
+    const overrides = loadPriceOverrides();
+    expect(overrides.has("model-a")).toBe(false);
+    expect(overrides.size).toBe(0);
+  });
+
+  it("a stored row holding cacheWrite5m and input keeps input", () => {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ "model-a": { cacheWrite5m: 1_000_000, input: 9_000_000 } }),
+    );
+    const overrides = loadPriceOverrides();
+    expect(overrides.get("model-a")?.has("cacheWrite5m")).toBe(false);
+    expect(overrides.get("model-a")?.get("input")).toBe(9_000_000);
+  });
 });
 
 describe("storePriceOverrides", () => {

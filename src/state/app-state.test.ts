@@ -7,9 +7,78 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ALL_TIME, isAllTime } from "../model/date-range.js";
 import { EMPTY_MODEL_BREAKDOWN, EMPTY_TOTALS } from "../model/totals.js";
+import type { AuditSession, ModelUsageRecord, RequestRecord } from "../model/audit-types.js";
+import { buildReport } from "../model/report.js";
 import type { Report } from "../model/report-types.js";
+import type { ProjectRef, ResolvedSession } from "../model/project-types.js";
 import type { Discovery } from "../services/discovery.js";
 import type { ScanResult } from "../services/scan.js";
+
+const EMPTY_USAGE = {
+  inputTokens: 0,
+  outputTokens: 0,
+  thinkingTokens: 0,
+  cacheCreationInputTokens: 0,
+  cacheReadInputTokens: 0,
+  cacheCreation1hInputTokens: 0,
+  cacheCreation5mInputTokens: 0,
+  webSearchRequests: 0,
+  webFetchRequests: 0,
+};
+
+function makeModel(overrides: Partial<ModelUsageRecord> = {}): ModelUsageRecord {
+  return {
+    model: "claude-sonnet-5",
+    costMicroUsd: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheReadInputTokens: 0,
+    cacheCreationInputTokens: 0,
+    webSearchRequests: 0,
+    provider: "foundry",
+    costBasis: "list",
+    contextWindow: 200_000,
+    ...overrides,
+  };
+}
+
+function makeRequest(overrides: Partial<RequestRecord> = {}): RequestRecord {
+  return {
+    timestamp: "2026-01-15T12:00:00.000Z",
+    costMicroUsd: 0,
+    durationMs: 0,
+    durationApiMs: 0,
+    numTurns: 0,
+    isError: false,
+    usage: { ...EMPTY_USAGE },
+    models: [],
+    subagents: null,
+    ...overrides,
+  };
+}
+
+function makeFixtureSession(
+  sourceId: string,
+  requests: readonly RequestRecord[],
+  project: ProjectRef = { kind: "none" },
+): ResolvedSession {
+  const audit: AuditSession = {
+    sourceId,
+    sessionId: sourceId,
+    cwd: null,
+    initModel: null,
+    cliSessionId: null,
+    requests,
+    lifecycle: { queued: 0, started: 0, completed: 0 },
+    openRequests: 0,
+    lineCount: requests.length,
+    malformedLineCount: 0,
+    encoding: null,
+    problems: [],
+    toolUses: [],
+  };
+  return { audit, meta: null, project, folders: [] };
+}
 
 const fakeDiscovery: Discovery = Object.freeze({
   roots: [],
@@ -45,7 +114,7 @@ function makeReport(sessionCount: number): Report {
 
 /** `scanDiscovery` now returns a `ScanResult` (S13 plan §4.5, §4.9). */
 function makeScanResult(sessionCount: number): ScanResult {
-  return { report: makeReport(sessionCount), sessions: [], problems: [] };
+  return { report: makeReport(sessionCount), sessions: [], problems: [], problemCount: 0 };
 }
 
 vi.mock("../services/filesystem.js", () => ({
@@ -57,21 +126,29 @@ vi.mock("../services/discovery.js", () => ({
 vi.mock("../services/scan.js", () => ({
   scanDiscovery: vi.fn(),
 }));
+vi.mock("../services/price-export.js", () => ({
+  saveJson: vi.fn(async () => ({ kind: "saved" })),
+  loadJson: vi.fn(async () => ({ kind: "cancelled" })),
+}));
 
 import { scanDiscovery } from "../services/scan.js";
 import { DEFAULT_PRICES } from "../model/default-prices.js";
 import {
   activeRange,
   clearRange,
+  costBasis,
+  exportPrices,
+  fullReport,
   lastScanAt,
   openProject,
   openSession,
   openStart,
-  ownPricesConfigured,
+  ownPricesEnabled,
   page,
   pageKey,
   priceOverrides,
   priceTable,
+  problemCount,
   rangeInvalid,
   rangePreset,
   recomputation,
@@ -83,6 +160,7 @@ import {
   sessionSortDirection,
   sessionSortField,
   setCustomDays,
+  setOwnPricesEnabled,
   setPrice,
   setRangePreset,
   setReportTab,
@@ -350,24 +428,210 @@ describe("price signals (S15 plan §5.4)", () => {
     expect(priceOverrides.value.get(firstModel!)?.get("input")).toBe(1_234_000);
   });
 
-  it("ownPricesConfigured is false with no overrides and true after one edit", () => {
-    expect(ownPricesConfigured.value).toBe(false);
-    const [firstModel] = DEFAULT_PRICES.keys();
-    setPrice(firstModel!, "input", 1_234_000);
-    expect(ownPricesConfigured.value).toBe(true);
-    resetAllPrices();
-    expect(ownPricesConfigured.value).toBe(false);
-  });
-
-  it("recomputation is null while no own price is configured", async () => {
+  it("switching ownPricesEnabled off keeps priceOverrides and switching on restores the recomputation", async () => {
     vi.mocked(scanDiscovery).mockResolvedValue(makeScanResult(0));
     await runScan();
-    expect(report.value).not.toBeNull();
-    expect(ownPricesConfigured.value).toBe(false);
-    expect(recomputation.value).toBeNull();
-
     const [firstModel] = DEFAULT_PRICES.keys();
     setPrice(firstModel!, "input", 1_234_000);
+    setOwnPricesEnabled(true);
+    expect(ownPricesEnabled.value).toBe(true);
     expect(recomputation.value).not.toBeNull();
+
+    setOwnPricesEnabled(false);
+    expect(recomputation.value).toBeNull();
+    // The data itself survives — only the display is gated.
+    expect(priceOverrides.value.get(firstModel!)?.get("input")).toBe(1_234_000);
+
+    setOwnPricesEnabled(true);
+    expect(recomputation.value).not.toBeNull();
+  });
+});
+
+describe("ownPricesEnabled migration (S16d D7)", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    localStorage.clear();
+  });
+
+  it("no stored switch + an editable override -> on", async () => {
+    vi.resetModules();
+    localStorage.setItem(
+      "claude3pcost.prices",
+      JSON.stringify({ "model-a": { input: 1_000_000 } }),
+    );
+    const fresh = await import("./app-state.js");
+    expect(fresh.ownPricesEnabled.value).toBe(true);
+  });
+
+  it("the migration writes the derived value back, so a restart with the overrides cleared still finds the switch on", async () => {
+    vi.resetModules();
+    localStorage.setItem(
+      "claude3pcost.prices",
+      JSON.stringify({ "model-a": { input: 1_000_000 } }),
+    );
+    await import("./app-state.js");
+    expect(localStorage.getItem("claude3pcost.ownPrices")).toBe("true");
+
+    // Simulate a restart with the overrides cleared: the stored switch value
+    // must now be the authority, not a re-derivation from (now absent) overrides.
+    vi.resetModules();
+    localStorage.removeItem("claude3pcost.prices");
+    const restarted = await import("./app-state.js");
+    expect(restarted.ownPricesEnabled.value).toBe(true);
+  });
+
+  it("no stored switch + no override -> off, and nothing is written to storage", async () => {
+    vi.resetModules();
+    const fresh = await import("./app-state.js");
+    expect(fresh.ownPricesEnabled.value).toBe(false);
+    expect(localStorage.getItem("claude3pcost.ownPrices")).toBeNull();
+  });
+
+  it("no stored switch + only an ignored-field override -> off", async () => {
+    vi.resetModules();
+    // cacheWrite5m is outside EDITABLE_PRICE_FIELDS: price-store filters it
+    // out entirely, so priceOverrides never sees it and D7's derivation sees
+    // zero overrides.
+    localStorage.setItem(
+      "claude3pcost.prices",
+      JSON.stringify({ "model-a": { cacheWrite5m: 1_000_000 } }),
+    );
+    const fresh = await import("./app-state.js");
+    expect(fresh.ownPricesEnabled.value).toBe(false);
+  });
+
+  it("a stored off wins over existing overrides", async () => {
+    vi.resetModules();
+    localStorage.setItem("claude3pcost.ownPrices", "false");
+    localStorage.setItem(
+      "claude3pcost.prices",
+      JSON.stringify({ "model-a": { input: 1_000_000 } }),
+    );
+    const fresh = await import("./app-state.js");
+    expect(fresh.ownPricesEnabled.value).toBe(false);
+  });
+});
+
+describe("fullReport (S16d D17)", () => {
+  function sessionsFixture(): ResolvedSession[] {
+    return [
+      makeFixtureSession("s-included", [
+        makeRequest({
+          timestamp: "2026-01-15T12:00:00.000Z",
+          costMicroUsd: 100_000,
+          models: [makeModel({ model: "model-included", costMicroUsd: 100_000 })],
+        }),
+      ]),
+      makeFixtureSession("s-excluded", [
+        makeRequest({
+          timestamp: "2020-06-15T12:00:00.000Z",
+          costMicroUsd: 200_000,
+          models: [makeModel({ model: "model-excluded", costMicroUsd: 200_000 })],
+        }),
+      ]),
+    ];
+  }
+
+  beforeEach(() => {
+    clearRange();
+    vi.mocked(scanDiscovery).mockReset();
+  });
+
+  afterEach(() => {
+    clearRange();
+  });
+
+  async function runBoundedScan(): Promise<void> {
+    const sessions = sessionsFixture();
+    vi.mocked(scanDiscovery).mockImplementation(async (_fs, _discovery, options) => ({
+      report: buildReport(sessions, [], { range: options?.range ?? ALL_TIME }),
+      sessions,
+      problems: [],
+      problemCount: 0,
+    }));
+    setRangePreset("custom");
+    setCustomDays("2026-01-01", "2026-01-31");
+    await runScan();
+  }
+
+  it("fullReport covers every model under a bounded range that excludes one", async () => {
+    await runBoundedScan();
+
+    expect(isAllTime(report.value!.range)).toBe(false);
+    expect(report.value!.models.models.map((m) => m.model)).toEqual(["model-included"]);
+
+    expect(fullReport.value).not.toBeNull();
+    const fullModels = fullReport.value!.models.models.map((m) => m.model).sort();
+    expect(fullModels).toEqual(["model-excluded", "model-included"]);
+  });
+
+  it("exportPrices builds its rows from fullReport, not from the filtered report", async () => {
+    await runBoundedScan();
+    const { saveJson } = await import("../services/price-export.js");
+    vi.mocked(saveJson).mockClear();
+
+    await exportPrices();
+
+    expect(saveJson).toHaveBeenCalled();
+    const contents = vi.mocked(saveJson).mock.calls[0]![1];
+    expect(contents).toContain("model-excluded");
+    expect(contents).toContain("model-included");
+  });
+
+  it("costBasis is computed over the whole scan, not the active period", async () => {
+    await runBoundedScan();
+    expect(costBasis.value).not.toBeNull();
+    expect(costBasis.value!.entries).toBe(2);
+  });
+
+  it("an empty bounded period leaves fullReport fully populated", async () => {
+    const sessions = sessionsFixture();
+    vi.mocked(scanDiscovery).mockImplementation(async (_fs, _discovery, options) => ({
+      report: buildReport(sessions, [], { range: options?.range ?? ALL_TIME }),
+      sessions,
+      problems: [],
+      problemCount: 0,
+    }));
+    setRangePreset("custom");
+    // A range with no data at all in it.
+    setCustomDays("2019-01-01", "2019-01-02");
+    await runScan();
+
+    expect(report.value!.projectGroups).toEqual([]);
+    const fullModels = fullReport.value!.models.models.map((m) => m.model).sort();
+    expect(fullModels).toEqual(["model-excluded", "model-included"]);
+  });
+
+  it("fullReport is null during the first scan and is not written from onPartial", async () => {
+    fullReport.value = null;
+    vi.mocked(scanDiscovery).mockImplementation(async (_fs, _discovery, options) => {
+      options?.onPartial?.(makeReport(1));
+      // Mid-scan: fullReport must still be null.
+      expect(fullReport.value).toBeNull();
+      return makeScanResult(2);
+    });
+
+    await runScan();
+
+    expect(fullReport.value).not.toBeNull();
+  });
+});
+
+describe("problemCount (S16d D18)", () => {
+  it("is written from ScanResult.problemCount on a successful scan", async () => {
+    vi.mocked(scanDiscovery).mockReset();
+    vi.mocked(scanDiscovery).mockResolvedValue({
+      report: makeReport(0),
+      sessions: [],
+      problems: [],
+      problemCount: 37,
+    });
+
+    await runScan();
+
+    expect(problemCount.value).toBe(37);
   });
 });

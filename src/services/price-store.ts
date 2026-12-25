@@ -13,14 +13,20 @@
  * separate "omit" step.
  */
 import type { PriceField, PriceMicroUsdPerMtok, PriceOverrides } from "../model/prices.js";
-import { PRICE_FIELDS } from "../model/prices.js";
+import { EDITABLE_PRICE_FIELDS } from "../model/prices.js";
 
 const STORAGE_KEY = "claude3pcost.prices";
 
 type SerializedOverrides = Record<string, Partial<Record<PriceField, PriceMicroUsdPerMtok | null>>>;
 
-function isPriceField(key: string): key is PriceField {
-  return (PRICE_FIELDS as readonly string[]).includes(key);
+/**
+ * S16d §3.2/D2: only the four EDITABLE fields are ever read back — a
+ * `cacheWrite5m`/`webSearch` key left over from before S16d (§3.3's "ignored
+ * fields left in localStorage") is silently dropped on every load, never
+ * rejected and never counted towards D7's override-presence check.
+ */
+function isEditablePriceField(key: string): key is PriceField {
+  return (EDITABLE_PRICE_FIELDS as readonly string[]).includes(key);
 }
 
 function isValidStoredValue(value: unknown): value is PriceMicroUsdPerMtok | null {
@@ -46,7 +52,7 @@ export function loadPriceOverrides(): PriceOverrides {
       }
       const fieldMap = new Map<PriceField, PriceMicroUsdPerMtok | null>();
       for (const [field, value] of Object.entries(fields as Record<string, unknown>)) {
-        if (isPriceField(field) && isValidStoredValue(value)) {
+        if (isEditablePriceField(field) && isValidStoredValue(value)) {
           fieldMap.set(field, value);
         }
       }

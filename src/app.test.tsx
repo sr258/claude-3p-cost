@@ -9,7 +9,7 @@
  * filesystem here, and the scan mock never settles (LEARNINGS: a test file
  * that renders the whole app inherits every child's async side effects).
  */
-import { render, screen, waitFor } from "@testing-library/preact";
+import { fireEvent, render, screen, waitFor } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { vi } from "vitest";
 import { act } from "preact/test-utils";
@@ -286,6 +286,22 @@ describe("App — routing (S16c)", () => {
     expect(screen.queryByTestId("page-missing")).toBeNull();
   });
 
+  it("a project page with no data at all still has a back link (S16c handover, S16d D10)", () => {
+    appState.report.value = null;
+    appState.openProject("p1");
+    render(<App />);
+    expect(screen.getByTestId("empty-state")).toBeTruthy();
+    expect(screen.getByTestId("back-link")).toBeTruthy();
+  });
+
+  it("a session page with no data at all still has a back link (D10)", () => {
+    appState.report.value = null;
+    appState.openSession("sess1", "p1");
+    render(<App />);
+    expect(screen.getByTestId("empty-state")).toBeTruthy();
+    expect(screen.getByTestId("back-link")).toBeTruthy();
+  });
+
   it("a rescan does not show the missing state for an open project the partial report has not reached yet", () => {
     appState.scanState.value = "scanning";
     appState.report.value = makeReport({ projectGroups: [], sessions: [] }); // partial, not yet containing p1
@@ -389,5 +405,125 @@ describe("App — routing (S16c)", () => {
     appState.openProject("a");
     render(<App />);
     expect(screen.getByTestId("headline-cost").textContent).toContain("1.00");
+  });
+
+  it("settings returns to the project page it was opened from, with the Models tab still selected (D9)", () => {
+    appState.openProject("p1");
+    appState.setReportTab("models");
+    renderDone();
+
+    fireEvent.click(screen.getByTestId("app-bar-settings"));
+    expect(appState.page.value).toEqual({
+      kind: "settings",
+      from: { kind: "project", projectKey: "p1" },
+    });
+    expect(screen.getByTestId("settings-page")).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId("back-link"));
+    expect(appState.page.value).toEqual({ kind: "project", projectKey: "p1" });
+    expect(appState.reportTab.value).toBe("models");
+  });
+
+  it("settings from the start page returns to the start page", () => {
+    appState.openStart();
+    renderDone();
+
+    fireEvent.click(screen.getByTestId("app-bar-settings"));
+    expect(appState.page.value).toEqual({ kind: "settings", from: { kind: "start" } });
+
+    fireEvent.click(screen.getByTestId("back-link"));
+    expect(appState.page.value).toEqual({ kind: "start" });
+  });
+
+  // Plan §7.1 names this case; it went unwritten. `closeSettings` assigns
+  // `from` directly, so a session location has to survive intact — both its
+  // id and the project key it carries.
+  it("closeSettings from a session page returns to that session (D9)", () => {
+    appState.openSession("sess1", "p1");
+    renderDone();
+
+    fireEvent.click(screen.getByTestId("app-bar-settings"));
+    expect(appState.page.value).toEqual({
+      kind: "settings",
+      from: { kind: "session", sessionId: "sess1", projectKey: "p1" },
+    });
+
+    fireEvent.click(screen.getByTestId("back-link"));
+    expect(appState.page.value).toEqual({
+      kind: "session",
+      sessionId: "sess1",
+      projectKey: "p1",
+    });
+  });
+
+  /**
+   * The app bar renders on the settings page as well, so its settings button
+   * IS pressable while already in settings — D15 assumed it was not. Pressing
+   * it again must not re-capture `from`, or "‹ Zurück" would land on the
+   * start page instead of the project the user came from.
+   */
+  it("pressing the settings button while already in settings keeps the captured origin", () => {
+    appState.openProject("p1");
+    renderDone();
+
+    fireEvent.click(screen.getByTestId("app-bar-settings"));
+    fireEvent.click(screen.getByTestId("app-bar-settings"));
+
+    expect(appState.page.value).toEqual({
+      kind: "settings",
+      from: { kind: "project", projectKey: "p1" },
+    });
+
+    fireEvent.click(screen.getByTestId("back-link"));
+    expect(appState.page.value).toEqual({ kind: "project", projectKey: "p1" });
+  });
+
+  /**
+   * S16d §4.6: a language switch writes only `locale`, so `page` survives and
+   * `pageKey` is unchanged — the focus effect must therefore NOT fire, and
+   * focus must stay on the switcher button the user just pressed rather than
+   * jumping to the page heading. Asserted, not assumed.
+   *
+   * The two assertions are deliberately separate properties: that the page is
+   * still settings (nothing resets `page`), and that focus did not move. The
+   * focus half can fail: keying the focus effect on anything that changes
+   * with the locale — or dropping the `pageKey` dependency — moves focus to
+   * the heading here.
+   */
+  it("a language switch inside settings keeps the page and does not move focus to the heading", async () => {
+    appState.openProject("p1");
+    renderDone();
+    fireEvent.click(screen.getByTestId("app-bar-settings"));
+    // Navigating INTO settings does move focus to the heading; wait for that
+    // to settle first, so the assertion below cannot pass merely because the
+    // navigation effect has not run yet.
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByTestId("page-heading"));
+    });
+
+    // jsdom does not focus a button on a synthetic click, so focus is put
+    // where a real browser would put it before the switch is pressed.
+    const germanButton = screen
+      .getByTestId("language-switcher")
+      .querySelector("button") as HTMLButtonElement;
+    germanButton.focus();
+    expect(document.activeElement).toBe(germanButton);
+
+    fireEvent.click(germanButton);
+
+    expect(appState.locale.value).toBe("de");
+    expect(appState.page.value).toEqual({
+      kind: "settings",
+      from: { kind: "project", projectKey: "p1" },
+    });
+    expect(screen.getByTestId("settings-page")).toBeTruthy();
+
+    // A plain assertion would read before Preact's post-paint effects; if the
+    // focus effect were going to fire, it fires within this window.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(document.activeElement).not.toBe(screen.getByTestId("page-heading"));
+    expect(document.activeElement).toBe(
+      screen.getByTestId("language-switcher").querySelector("button"),
+    );
   });
 });

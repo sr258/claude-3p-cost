@@ -132,10 +132,19 @@ test("a language switch keeps the open project page, the selected tab and the pe
   await nebulaRow.getByTestId("group-open").click();
   await page.getByTestId("tab-models").click();
 
+  // S16d: the language switch moved into settings (D13), reached via the
+  // app bar's settings button on every page, and `closeSettings` restores
+  // the page it was opened from (D9) — so switching language now means a
+  // round trip through settings rather than a switcher in the chrome.
+  await page.getByTestId("app-bar-settings").click();
+  await page.getByTestId("settings-page").waitFor();
+
   // Positional, not by accessible name: the German button is always first in
   // DOM order regardless of the active locale (never click by translated
   // text — the trap ROADMAP.md names for this session).
   await page.getByTestId("language-switcher").locator("button").first().click();
+
+  await page.getByTestId("back-link").click();
 
   await expect(page.getByTestId("model-panel")).toHaveAttribute("data-scope", "group");
   await expect(page.getByTestId("tab-models")).toHaveAttribute("aria-selected", "true");
@@ -143,6 +152,23 @@ test("a language switch keeps the open project page, the selected tab and the pe
     "aria-checked",
     "true",
   );
+});
+
+test("settings returns to the project page it was opened from, with the Models tab still selected", async ({
+  page,
+}) => {
+  await gotoApp(page, { tree: overviewTree, locale: "en" });
+
+  const nebulaRow = page.locator(`[data-testid="group-row"][data-group-key="${NEBULA_KEY}"]`);
+  await nebulaRow.getByTestId("group-open").click();
+  await page.getByTestId("tab-models").click();
+
+  await page.getByTestId("app-bar-settings").click();
+  await page.getByTestId("settings-page").waitFor();
+  await page.getByTestId("back-link").click();
+
+  await expect(page.getByTestId("report-tabs")).toBeVisible();
+  await expect(page.getByTestId("tab-models")).toHaveAttribute("aria-selected", "true");
 });
 
 test("an empty period on a project page shows the message, and restoring the period shows the project again", async ({

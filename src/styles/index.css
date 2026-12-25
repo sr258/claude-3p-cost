@@ -79,13 +79,15 @@
 /* ─── Buttons (S16b, D1/D7/D8) ───────────────────────────────────────────
    One button. `.c3p-btn` plus two variants replaces twelve ad-hoc per-
    component button rules (see LEARNINGS-cited history in the S16b plan
-   §4.1): `.lang-switch button`, `.empty-state__manual-roots button`,
-   `.empty-state__choose-folder`,
-   `.range-filter__chips button`, `.trend-granularity button`,
-   `.price-table-editor__toolbar button`,
-   `.price-table-editor__other-models > button`, `.price-table__reset-row`,
-   `.app-nav button`, `.session-table thead button`, and (S16c) the row-wide
-   open button, `.c3p-btn--row`.
+   §4.1): `.lang-switch button`, the manual-root list's button, the
+   choose-folder button, `.range-filter__chips button`,
+   `.trend-granularity button`, `.price-table-editor__toolbar button`, the
+   "other models" toggle, `.price-table__reset-row`, the nav bar's buttons,
+   `.session-table thead button`, and (S16c) the row-wide open button,
+   `.c3p-btn--row`. Several of those selectors name markup S16d deleted
+   (the nav bar, the status bar, the "other models" disclosure) or moved
+   (`.empty-state__manual-roots` -> `.folder-settings__roots`); the list is
+   kept as history, so it is written without the dead class names.
 
    CLAUDE.md "Visual system": `.c3p-btn` plus its variants is the only
    button styling; a component styles a button by choosing a variant, never
@@ -273,7 +275,10 @@ body {
   color: var(--c3p-text-primary);
 }
 
-.app-bar__version {
+/* S16d D11: the last-scan time, replacing the deleted `.status-bar`'s own
+   slot. S20 grows this into a meta group with a refresh button beside it;
+   nothing about this rule needs to change when that lands. */
+.app-bar__meta {
   font-size: var(--c3p-font-s);
   color: var(--c3p-text-secondary);
 }
@@ -320,17 +325,19 @@ body {
   padding: var(--c3p-space-xxs) 0;
 }
 
-.empty-state__manual-roots {
+/* S16d D14: the manual-folder list and picker moved into `folder-settings.tsx`,
+   shared by `EmptyState` and the settings page. */
+.folder-settings__roots {
   width: 100%;
   border-top: 1px solid var(--c3p-contrast-10);
   padding-top: var(--c3p-space-s);
 }
 
-.empty-state__manual-roots ul {
+.folder-settings__roots ul {
   list-style: none;
 }
 
-.empty-state__manual-roots li {
+.folder-settings__roots li {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -339,7 +346,7 @@ body {
   font-size: var(--c3p-font-s);
 }
 
-.empty-state__error {
+.folder-settings__error {
   color: var(--c3p-error-text);
   font-size: var(--c3p-font-s);
 }
@@ -664,15 +671,8 @@ body {
 }
 
 /* ─── Navigation shell (S16a, US-2.2/US-2.3/US-2.4/US-5.1/US-5.2) ────────── */
-
-.app-nav {
-  display: flex;
-  gap: var(--c3p-space-xs);
-  width: 100%;
-  max-width: var(--c3p-content-max);
-  border-bottom: 1px solid var(--c3p-border);
-  padding-bottom: var(--c3p-space-xs);
-}
+/* `.app-nav` is gone (S16d): the two-item nav bar is replaced by the
+   single settings button inside `.app-bar`. */
 
 .context-bar {
   display: flex;
@@ -711,8 +711,9 @@ body {
 }
 
 /* D12: the page heading. `--c3p-content-max` (above) is the single width
-   authority for `.app-bar`, `.app-nav`, `.status-bar` and `.page` — no
-   markup change, everything shares one edge. */
+   authority for `.app-bar` and `.page` — S16d removes `.app-nav` and
+   `.status-bar` entirely, so those two are no longer part of this claim —
+   no markup change, everything still shares one edge. */
 h1[data-testid="page-heading"] {
   font-size: var(--c3p-font-xl);
   font-weight: 600;
@@ -804,29 +805,8 @@ h1[data-testid="page-heading"] {
   background: var(--c3p-primary);
 }
 
-/* ─── Status bar (S8) ─────────────────────────────────────────────────────── */
-
-.status-bar {
-  width: 100%;
-  max-width: var(--c3p-content-max);
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--c3p-space-s);
-  padding-top: var(--c3p-space-s);
-  border-top: 1px solid var(--c3p-border);
-  font-size: var(--c3p-font-xs);
-  color: var(--c3p-text-secondary);
-}
-
-.status-bar span:not(:last-child)::after {
-  content: "·";
-  margin-left: var(--c3p-space-s);
-}
-
-.status-bar__range {
-  font-weight: 600;
-}
+/* `.status-bar` is gone (S16d): there is no status bar — the last-scan
+   time moved into `.app-bar__meta`, and the rest moved into `.settings`. */
 
 /* ─── Date range validation message (S13, US-5.1, Q15) ───────────────────── */
 
@@ -967,15 +947,6 @@ h1[data-testid="page-heading"] {
   min-width: 6rem;
 }
 
-/* S16 §5.4: per-column unit label, replacing the old table-wide "USD per 1M
-   tokens" line now that the sixth (per-request) column exists. */
-.price-table__column-unit {
-  font-weight: 400;
-  font-size: var(--c3p-font-xxs);
-  color: var(--c3p-text-secondary);
-  white-space: nowrap;
-}
-
 .price-table__input {
   width: 100%;
   font: inherit;
@@ -1016,8 +987,16 @@ h1[data-testid="page-heading"] {
   font-size: var(--c3p-font-xs);
 }
 
-.price-table-editor__other-models {
-  margin-top: var(--c3p-space-m);
+/* S16d D5: a marked row for an edited model no longer in the data. */
+.price-table__row-note {
+  color: var(--c3p-text-secondary);
+  font-size: var(--c3p-font-xs);
+  font-style: italic;
+}
+
+.price-table-editor__unit {
+  font-size: var(--c3p-font-xs);
+  color: var(--c3p-text-secondary);
 }
 
 /* S16: dual cost display + transparency (recompute-note, recompute-panel, the
@@ -1078,4 +1057,60 @@ td[data-computed="true"] {
   display: block;
   font-size: var(--c3p-font-xs);
   color: var(--c3p-text-secondary);
+}
+
+/* ─── Settings page (S16d, US-1.1/US-1.2/US-4.1/US-4.2/NFR-3/NFR-7) ──────── */
+
+.settings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--c3p-space-l);
+  width: 100%;
+}
+
+.settings__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--c3p-space-s);
+  border-top: 1px solid var(--c3p-border);
+  padding-top: var(--c3p-space-m);
+}
+
+.settings__row {
+  display: flex;
+  align-items: center;
+  gap: var(--c3p-space-xs);
+}
+
+/* The page `<h1>` is `--c3p-font-xl` (1.375rem), but a browser's default
+   `<h2>` is 1.5rem — so without this the section headings render LARGER than
+   the page heading they sit under. Scoped to `.settings`, using the existing
+   size tokens, so h1 (xl) > h2 (l) > h3 (m) holds down the page. */
+.settings__section h2 {
+  font-size: var(--c3p-font-l);
+  font-weight: 600;
+}
+
+.settings__section h3 {
+  font-size: var(--c3p-font-m);
+  font-weight: 600;
+}
+
+/* The roots list is the sibling of the manual-folder list in
+   `.folder-settings__roots` and is styled to match it — a default bullet on
+   one list and none on the other reads as two unrelated controls. */
+.settings__section ul[data-testid="settings-roots"] {
+  list-style: none;
+  font-size: var(--c3p-font-s);
+}
+
+/* ─── Problem list (S16d, NFR-3) ──────────────────────────────────────────── */
+
+.problem-list {
+  font-size: var(--c3p-font-s);
+  color: var(--c3p-text-secondary);
+}
+
+.problem-list ul {
+  list-style: none;
 }

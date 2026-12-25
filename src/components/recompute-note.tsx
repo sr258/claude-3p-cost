@@ -1,13 +1,16 @@
 /**
- * US-4.2's exclusion reporting (Q2) and US-4.1's `costBasis`/`provider`
- * transparency (Q5), plus the deviation and 5-minute bracket prose (Q3, Q6).
- * Presentational: takes a `Recomputation` (or `null` before any own price is
- * configured / before a report exists) and a `CostBasisSummary`. Used both
- * above the overview table (report-wide scope) and inside the session detail
+ * US-4.2's exclusion reporting (Q2), plus the deviation and 5-minute bracket
+ * prose (Q3, Q6). Presentational: takes a `Recomputation` (or `null` before
+ * any own price is configured / before a report exists). Used both above
+ * the overview table (report-wide scope) and inside the session detail
  * (session scope) — the same component, different props, per S16 plan §2.1.
+ *
+ * S16d D12: the `costBasis`/`provider` paragraph moved to the settings page
+ * (`settings-page.tsx`) — one component consumes `CostBasisSummary` either
+ * way, and key churn buys nothing, but THIS component no longer takes the
+ * prop at all.
  */
 import { t, tCurrency, tNumber, tPercent } from "../i18n/index.js";
-import type { CostBasisSummary } from "../model/cost-basis.js";
 import type { Recomputation } from "../model/recompute.js";
 
 export interface RecomputeNoteProps {
@@ -15,7 +18,6 @@ export interface RecomputeNoteProps {
   readonly recomputation: Recomputation | null;
   /** Total sessions in this scope (included + excluded), for the "N of total" wording. */
   readonly totalSessions: number;
-  readonly costBasis: CostBasisSummary | null;
 }
 
 const SIGNED: Intl.NumberFormatOptions = { signDisplay: "exceptZero" };
@@ -24,16 +26,8 @@ function joinModels(models: readonly string[]): string {
   return models.join(", ");
 }
 
-function joinValues(values: readonly string[], truncated: boolean): string {
-  if (values.length === 0) {
-    return "";
-  }
-  const joined = values.join(", ");
-  return truncated ? `${joined} (${t("recompute.truncated")})` : joined;
-}
-
 export function RecomputeNote(props: RecomputeNoteProps) {
-  const { recomputation, totalSessions, costBasis } = props;
+  const { recomputation, totalSessions } = props;
 
   return (
     <div class="recompute-note" data-testid="recompute-note">
@@ -96,34 +90,6 @@ export function RecomputeNote(props: RecomputeNoteProps) {
             })}
           </p>
         )}
-
-      {costBasis !== null && (
-        <p class="recompute-note__cost-basis" data-testid="recompute-cost-basis">
-          {costBasis.costBases.length === 0
-            ? t("recompute.costBasisNoBases", {
-                providers: joinValues(costBasis.providers, costBasis.truncated),
-              })
-            : t("recompute.costBasis", {
-                bases: joinValues(costBasis.costBases, costBasis.truncated),
-                providers: joinValues(costBasis.providers, costBasis.truncated),
-              })}
-          {costBasis.unstatedCostBasisEntries > 0 && (
-            <>
-              {" "}
-              <span data-testid="recompute-cost-basis-unstated">
-                (
-                {t(
-                  costBasis.unstatedCostBasisEntries === 1
-                    ? "recompute.costBasisUnstated.one"
-                    : "recompute.costBasisUnstated.other",
-                  { count: tNumber(costBasis.unstatedCostBasisEntries) },
-                )}
-                )
-              </span>
-            </>
-          )}
-        </p>
-      )}
     </div>
   );
 }

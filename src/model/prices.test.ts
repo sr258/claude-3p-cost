@@ -1,6 +1,23 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_PRICES } from "./default-prices.js";
-import { PRICE_FIELDS, formatPriceInput, parsePriceInput } from "./prices.js";
+import {
+  EDITABLE_PRICE_FIELDS,
+  PRICE_FIELDS,
+  formatPriceInput,
+  parsePriceInput,
+} from "./prices.js";
+
+describe("EDITABLE_PRICE_FIELDS", () => {
+  it("is the four US-4.2 columns in column order", () => {
+    expect(EDITABLE_PRICE_FIELDS).toEqual(["input", "output", "cacheWrite1h", "cacheRead"]);
+  });
+
+  it("PRICE_FIELDS still carries cacheWrite5m and webSearch (D1 — recompute.ts's inputs)", () => {
+    expect(PRICE_FIELDS).toContain("cacheWrite5m");
+    expect(PRICE_FIELDS).toContain("webSearch");
+    expect(PRICE_FIELDS.length).toBe(6);
+  });
+});
 
 describe("parsePriceInput", () => {
   it("accepts a dot decimal and yields integer micro-USD per Mtok", () => {

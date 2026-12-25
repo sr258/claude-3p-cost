@@ -26,7 +26,7 @@ test("a multi-line audit log terminates: the fake handle returns null at EOF", a
 
   // Never a translated literal (NFR-9): the expected string comes from the
   // catalogue itself, so a catalogue edit cannot silently break the spec.
-  await expect(page.getByTestId("status-sessions")).toHaveText(
+  await expect(page.getByTestId("headline-sessions")).toHaveText(
     translatePlural("en", "scan.sessionCount", 1),
   );
   // The result line sits mid-file, so this cost only appears if the reader

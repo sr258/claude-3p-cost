@@ -72,7 +72,7 @@ introduced. E2E coverage grows with the app; it is never a phase at the end.
 | S16b | ✅ UI/UX: visual system | NFR-11, NFR-7 | S16a |
 | **Phase 6b — Simplified UI** ||||
 | S16c | ✅ Pages instead of scope | US-2.1, US-2.2, US-2.3, US-2.4 | S16b |
-| S16d | Settings page | US-1.1, US-4.1, US-4.2, NFR-3 (display), NFR-7 | S16c |
+| S16d | ✅ Settings page | US-1.1, US-4.1, US-4.2, NFR-3 (display), NFR-7 | S16c |
 | S16e | Start and project pages: period menu, chart, lists | US-1.5, US-2.1, US-2.2, US-3.3, US-5.1, US-5.2 | S16d |
 | S16f | Session page and removal of cut features | US-3.1, US-3.2 (withdrawn), US-4.3 (withdrawn) | S16e |
 | S17 | Monthly budget | US-6.1 | S16e |
@@ -555,6 +555,13 @@ a zero that looks real. The folder display on hover is an absolute path and must
 stay out of `textContent` (NFR-6).
 
 ### S16d — Settings page
+
+**Status. Done 2026-12-25.** Plan: `docs/plans/S16d-settings-page.md`.
+Everything in the settings and the price export reads `fullReport`, which ignores
+the period; S16e must keep it that way when the default period becomes "Dieser
+Monat". Left for S16f: `detail.tokenShareNote` says no price table is configured,
+which is not true. Left for S21: after a scan that fails halfway, the data section
+can show new folders beside old session counts, with no sign of the failure.
 
 **Goal.** Everything set once and rarely looked at moves out of the way.
 

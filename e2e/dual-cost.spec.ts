@@ -18,9 +18,9 @@ async function gotoOverview(page: Page): Promise<void> {
   await page.getByTestId("overview-table").waitFor();
 }
 
-// S16c: a project row opens its own page instead of expanding in place, and
-// the nav bar is reduced to "Costs" (`nav-report`, opens the start page) and
-// "Prices" (`nav-prices`).
+// S16c: a project row opens its own page instead of expanding in place.
+// S16d: the nav bar is gone; own prices live behind the settings page
+// (`app-bar-settings`), itself behind the own-prices switch (D8).
 async function openNebula(page: Page) {
   const groupRow = page.locator('[data-testid="group-row"][data-group-key="space-nebula"]');
   await groupRow.getByTestId("group-open").click();
@@ -31,13 +31,15 @@ test("enters an own price, then shows both figures and a signed deviation", asyn
 
   // Enter an own price for claude-opus-5, different from its shipped default
   // ($5/Mtok), so a deviation actually exists.
-  await page.getByTestId("nav-prices").click();
+  await page.getByTestId("app-bar-settings").click();
+  await page.getByTestId("settings-page").waitFor();
+  await page.getByTestId("own-prices-switch").check();
   const input = page.getByTestId("price-input-claude-opus-5-input");
   await input.fill("10");
   await input.press("Enter");
   await expect(input).toHaveAttribute("data-edited", "true");
 
-  await page.getByTestId("nav-report").click();
+  await page.getByTestId("back-link").click();
   await page.getByTestId("overview-table").waitFor();
 
   // The dual column is now present, and the own-price cell is marked as
@@ -62,7 +64,9 @@ test("enters an own price, then shows both figures and a signed deviation", asyn
 test("clears a price, then reports the exclusion in the overview", async ({ page }) => {
   await gotoOverview(page);
 
-  await page.getByTestId("nav-prices").click();
+  await page.getByTestId("app-bar-settings").click();
+  await page.getByTestId("settings-page").waitFor();
+  await page.getByTestId("own-prices-switch").check();
 
   // First, enter SOME own price so the dual display turns on at all (Q1) —
   // for the "[1m]" variant, which nebula's session also uses.
@@ -78,7 +82,7 @@ test("clears a price, then reports the exclusion in the overview", async ({ page
   await outputInput.press("Enter");
   await expect(outputInput).toHaveValue("");
 
-  await page.getByTestId("nav-report").click();
+  await page.getByTestId("back-link").click();
   await page.getByTestId("overview-table").waitFor();
 
   // The exclusion is reported in the tfoot row and in the prose note.

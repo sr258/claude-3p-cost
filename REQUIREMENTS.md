@@ -314,6 +314,10 @@ Acceptance criteria:
 - Only models found in the data are listed, including the exact variant string
   (`claude-opus-5[1m]` separate from `claude-opus-5`). A model in the data with
   no shipped default appears as an empty row that the user must fill in.
+  A model that is no longer in the data keeps its row if, and only if, the
+  user has edited it — marked as not in the current data, so the entered
+  price stays visible, exportable and resettable rather than disappearing
+  into storage. An untouched list-price row for an unused model is not shown.
 - Empty fields mean "unknown": affected sessions are excluded from the
   recomputed total and the exclusion is reported, rather than counted as zero.
 - The table persists across restarts and can be exported and imported as JSON.

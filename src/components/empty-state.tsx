@@ -4,30 +4,26 @@
  * no props — like `language-switcher.tsx`, it reads the signals it needs
  * directly from `state/app-state.ts` and re-renders when they change.
  *
- * S8 owns the real status bar; the provisional summary strip this file used
- * to render is gone (S8 plan §4.3) — `StatusBar` (`status-bar.tsx`) replaces
- * it. The card itself, this component, and the i18n keys below are
- * permanent (S7 plan §6.2).
+ * The provisional summary strip this file used to render is gone (S8 plan
+ * §4.3). S8's `StatusBar` took it over; S16d deleted the status bar in turn,
+ * and what it showed now lives in the app bar (the last scan time) and the
+ * settings page's Data section (roots, accounts, profiles, sessions,
+ * problems). The card itself, this component, and the i18n keys below are
+ * permanent (S7 plan §6.2). The manual-folder list and picker moved into
+ * `folder-settings.tsx` (S16d D14), shared with the settings page.
  *
  * Component-test convention this session establishes (S7 plan §7.3): query
  * by accessible role where one exists, `data-testid` otherwise, never by
  * translated text — `empty-state.test.tsx`'s "renders in both locales" case
  * enforces it.
  */
-import { pathBasename } from "../model/paths.js";
+import { rootDisplayLabel } from "../model/discovery-paths.js";
 import { t } from "../i18n/index.js";
-import {
-  chooseFolder,
-  discovery,
-  manualRoots,
-  pickMessage,
-  removeManualRoot,
-  scanState,
-} from "../state/app-state.js";
+import { discovery, pickMessage, scanState } from "../state/app-state.js";
+import { FolderSettings } from "./folder-settings.js";
 
 export function EmptyState() {
   const currentDiscovery = discovery.value;
-  const roots = manualRoots.value;
   const pick = pickMessage.value;
   const searched = currentDiscovery?.searched ?? [];
   const showNoDataHeadline = pick === "no-session-data";
@@ -47,7 +43,7 @@ export function EmptyState() {
         <ul class="empty-state__locations" role="list" data-testid="searched-locations">
           {searched.map((candidate) => (
             <li key={candidate.path} title={candidate.path}>
-              {candidate.label}
+              {rootDisplayLabel(candidate)}
             </li>
           ))}
         </ul>
@@ -55,45 +51,7 @@ export function EmptyState() {
         <p data-testid="no-known-locations">{t("empty.noKnownLocations")}</p>
       )}
 
-      {roots.length > 0 && (
-        <div class="empty-state__manual-roots" data-testid="manual-roots">
-          <h3>{t("empty.manualRootsTitle")}</h3>
-          <ul role="list">
-            {roots.map((path) => {
-              const name = pathBasename(path);
-              return (
-                <li key={path} title={path}>
-                  <span>{name}</span>
-                  <button
-                    type="button"
-                    class="c3p-btn"
-                    aria-label={t("empty.removeRootLabel", { name })}
-                    data-testid={`remove-root-${path}`}
-                    onClick={() => removeManualRoot(path)}
-                  >
-                    {t("empty.removeRoot")}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      )}
-
-      <button
-        type="button"
-        class="c3p-btn c3p-btn--primary empty-state__choose-folder"
-        data-testid="choose-folder-button"
-        onClick={() => void chooseFolder()}
-      >
-        {t("empty.chooseFolder")}
-      </button>
-
-      {pick === "failed" && (
-        <p class="empty-state__error" role="alert" data-testid="pick-failed">
-          {t("empty.pickFailed")}
-        </p>
-      )}
+      <FolderSettings />
 
       {scanState.value === "scanning" && <p data-testid="scan-running">{t("scan.running")}</p>}
     </section>

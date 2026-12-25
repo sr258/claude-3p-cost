@@ -7,7 +7,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import { formatCurrency, formatDate } from "../src/i18n/format.js";
-import { translate } from "../src/i18n/translate.js";
+import { translate, translatePlural } from "../src/i18n/translate.js";
 import { gotoApp } from "./support/app.js";
 import {
   DATE_RANGE_DROPPED_SESSION_ID,
@@ -67,7 +67,7 @@ test("a custom range lowers the total and marks the straddling session as partia
   await expect(partialRow.getByTestId("partial-badge")).toBeVisible();
 });
 
-test("a session outside the range disappears from the overview and the status bar count drops", async ({
+test("a session outside the range disappears from the overview and the headline count drops", async ({
   page,
 }) => {
   await gotoApp(page, { tree: dateRangeTree, locale: "en" });
@@ -79,8 +79,10 @@ test("a session outside the range disappears from the overview and the status ba
   await applyMarchCustomRange(page);
 
   await expect(droppedRowLocator()).toHaveCount(0);
-  await expect(page.getByTestId("status-sessions")).toHaveText(
-    translate("en", "status.sessionsInRange", { included: "2", total: "3" }),
+  // S16d: the headline shows only the count within the current scope (the
+  // bounded report's own session count), not an "X of Y" sentence.
+  await expect(page.getByTestId("headline-sessions")).toHaveText(
+    translatePlural("en", "scan.sessionCount", 2),
   );
 });
 
@@ -96,7 +98,8 @@ test("clearing back to Alles restores the unfiltered total", async ({ page }) =>
   await expect(page.getByTestId("total-row").getByTestId("cell-cost")).toHaveText(
     formatCurrency("en", DATE_RANGE_TOTAL_ALL_USD),
   );
-  await expect(page.getByTestId("status-range")).toHaveText(translate("en", "status.rangeAll"));
+  // All-time omits the period slot entirely (`rangeLabel` returns null).
+  await expect(page.getByTestId("headline-period")).toHaveCount(0);
 });
 
 test("the active period label comes from the catalogue in both locales", async ({ page }) => {
@@ -108,15 +111,11 @@ test("the active period label comes from the catalogue in both locales", async (
 
   await gotoApp(page, { tree: dateRangeTree, locale: "de" });
   await applyMarchCustomRange(page);
-  await expect(page.getByTestId("status-range")).toHaveText(
-    translate("de", "status.range", { period: expectedPeriod("de") }),
-  );
+  await expect(page.getByTestId("headline-period")).toHaveText(expectedPeriod("de"));
 
   await gotoApp(page, { tree: dateRangeTree, locale: "en" });
   await applyMarchCustomRange(page);
-  await expect(page.getByTestId("status-range")).toHaveText(
-    translate("en", "status.range", { period: expectedPeriod("en") }),
-  );
+  await expect(page.getByTestId("headline-period")).toHaveText(expectedPeriod("en"));
 });
 
 test("the Dieser Monat preset resolves against a fixed clock", async ({ page }) => {

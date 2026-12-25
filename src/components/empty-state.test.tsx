@@ -69,6 +69,38 @@ describe("EmptyState", () => {
     expect(item.textContent).not.toContain("/invented");
   });
 
+  /**
+   * NFR-6. A manually added root reaches `discovery.searched` with
+   * `label === path` (`filesystem-tauri.ts`, `folder-picker.ts`), so this
+   * list — unlike the auto case above, whose label is already a pattern
+   * string — only stays path-free because `rootDisplayLabel` reduces a
+   * manual candidate to its basename.
+   */
+  it("shows a manually added searched location by basename, path in title only", () => {
+    appState.discovery.value = {
+      roots: [],
+      searched: [
+        {
+          path: "/invented/backup/sessions-archive",
+          label: "/invented/backup/sessions-archive",
+          origin: "manual",
+        },
+      ],
+      profiles: [],
+      sessions: [],
+      accountCount: 0,
+      profileCount: 0,
+      problems: [],
+    };
+
+    render(<EmptyState />);
+
+    const item = screen.getAllByRole("listitem")[0]!;
+    expect(item.textContent).toBe("sessions-archive");
+    expect(item.textContent).not.toContain("/invented");
+    expect(item.getAttribute("title")).toBe("/invented/backup/sessions-archive");
+  });
+
   it("renders the chosen-folder list with basenames and a remove control", () => {
     appState.manualRoots.value = ["/invented/backup/sessions-archive"];
     const removeSpy = vi.spyOn(appState, "removeManualRoot").mockImplementation(() => {});
